@@ -706,7 +706,8 @@ try {
             ring.draw(c1);
             for (const a of c1.arcs) {
               if (Math.hypot(a.x - LX, a.y - LY) > 0.5) continue;
-              if (a.r > ringMaxR) { ringMaxR = a.r; ringAlphaAtMax = a.alpha; }
+              if (a.r > ringMaxR + 1e-9) { ringMaxR = a.r; ringAlphaAtMax = a.alpha; }
+              else if (Math.abs(a.r - ringMaxR) <= 1e-9) ringAlphaAtMax = Math.max(ringAlphaAtMax, a.alpha);
             }
             ring.update(dt);
             ringFrames++;
@@ -740,11 +741,16 @@ try {
   if (outside.hp !== outside.hp0) problems.push("jogador fora do raio perdeu HP (" + (outside.hp0 - outside.hp) + ")");
   if (iframes.hp !== iframes.hp0) problems.push("dano em área ignorou i-frames");
   if (shielded.hp !== shielded.hp0 || !(shielded.shield < shielded.shield0)) problems.push("escudo não absorveu a detonação como no dano normal");
+  if (inside.rings !== 1 || Math.abs(inside.ringMaxR - inside.R) > 0.5 || !(inside.ringAlphaAtMax >= 0.6) || !inside.ringDone)
+    problems.push(
+      "explosão não mostra o raio real (anel de choque até " + inside.R + " px, legível, que some) " +
+        JSON.stringify({ rings: inside.rings, maxR: inside.ringMaxR, alpha: inside.ringAlphaAtMax, frames: inside.ringFrames })
+    );
   if (problems.length) problems.forEach((m) => fail("Kamikaze: " + m));
   else
     ok(
       "Kamikaze: alvo marcado desde o spawn, aviso de " + (inside.goneAt - inside.arrivedAt).toFixed(2) + " s, explosão em raio " +
-        inside.R + " px (" + inside.expected + " HP dentro, 0 fora; respeita i-frames e escudo)"
+        inside.R + " px com anel de choque até " + inside.ringMaxR + " px (" + inside.expected + " HP dentro, 0 fora; respeita i-frames e escudo)"
     );
 } catch (err) {
   fail("T14 kamikaze em área: " + (err.message || String(err)));

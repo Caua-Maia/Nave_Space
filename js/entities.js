@@ -541,6 +541,61 @@ const KAMIKAZE_BLAST_DMG = 28;
 /** Aviso (anel piscando) entre chegar no ponto e explodir, em segundos. */
 const KAMIKAZE_ARM_TIME = 0.7;
 
+/**
+ * Anel de choque de uma explosão em área: cresce rápido até o raio real de dano, segura e some.
+ * Mesmas unidades do mundo (px do canvas), então o anel final coincide com o raio usado no dano.
+ */
+class BlastRing {
+  constructor(x, y, maxR, color = "#ff3355", dur = 0.4) {
+    this.x = x;
+    this.y = y;
+    this.maxR = maxR;
+    this.color = color;
+    this.dur = dur;
+    this.t = 0;
+  }
+  get done() {
+    return this.t >= this.dur;
+  }
+  update(dt) {
+    this.t += dt;
+  }
+  radius() {
+    const k = Math.min(1, this.t / (this.dur * 0.45));
+    return this.maxR * (1 - (1 - k) * (1 - k));
+  }
+  draw(ctx) {
+    const p = this.t / this.dur;
+    const fade = p < 0.6 ? 1 : Math.max(0, 1 - (p - 0.6) / 0.4);
+    const r = this.radius();
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.globalAlpha = 0.22 * fade;
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha = 0.7 * fade;
+    ctx.strokeStyle = "#000000";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, TAU);
+    ctx.stroke();
+    ctx.globalAlpha = fade;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = this.color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(0, r - 4), 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 class BossDrone {
   constructor(x, y, kind, target) {
     this.x = x;

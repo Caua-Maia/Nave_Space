@@ -55,6 +55,8 @@
   let linkPendingCode = "";
   let megaBoss = null;
   let bossDrones = [];
+  /** Anéis de choque das explosões em área (só visual). */
+  let blastRings = [];
   let bossDroneTimer = 0;
   let bossState = "INACTIVE";
   let bossIntroTimer = 0;
@@ -644,6 +646,7 @@
     survJitterSec = Math.floor(elapsed);
     megaBoss = null;
     bossDrones = [];
+    blastRings = [];
     bossDroneTimer = 0;
     bossState = "INACTIVE";
     bossIntroTimer = 0;
@@ -1826,6 +1829,7 @@
         burst(dr.x, dr.y, "#ff3355", 22, 300);
         burst(dr.x, dr.y, "#ffd27a", 10, 180);
         AudioFx.explode(2);
+        blastRings.push(new BlastRing(dr.x, dr.y, KAMIKAZE_BLAST_R));
         const ships = linkHost() && remote ? [player, remote] : [player];
         ships.forEach((ship) => {
           if (dr.blastHits(ship)) strike(ship, KAMIKAZE_BLAST_DMG);
@@ -1947,6 +1951,8 @@
     tickMegaBossEncounter(dt);
     bossDrones.forEach((d) => d.update(dt, w, h, player, megaBoss));
     resolveSpentDrones();
+    blastRings.forEach((r) => r.update(dt));
+    pruneLive(blastRings, (r) => !r.done);
     steerLancaHomingBullets(dt);
     bullets.forEach((b) => b.update(dt, w, h));
     heartShots.forEach((h) => h.update(dt));
@@ -1999,6 +2005,7 @@
     bosses.forEach((b) => b.draw(ctx));
     if (megaBoss && (bossState === "INTRO" || bossState === "FIGHT" || bossState === "OUTRO")) megaBoss.draw(ctx, w, h);
     bossDrones.forEach((d) => d.draw(ctx));
+    blastRings.forEach((r) => r.draw(ctx));
     powers.forEach((p) => p.draw(ctx));
     bullets.forEach((b) => b.draw(ctx));
     heartShots.forEach((h) => h.draw(ctx));
