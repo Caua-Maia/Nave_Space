@@ -1841,7 +1841,8 @@
     updateCombo(dt);
     tickSurvivalShipPerks(dt);
 
-    if (likeSurvival() && !megaEncounterActive()) {
+    // Atalhos de debug só no modo DEV; nunca em partidas que valem ranking.
+    if (likeDevLab() && !megaEncounterActive()) {
       if (input.debugMegaOrbita) announceSurvivalMega("orbita");
       else if (input.debugMegaPrisma) announceSurvivalMega("prisma");
       else if (input.debugMegaBoss) {
@@ -2462,6 +2463,7 @@
     wireGameBridge();
 
     Input.attach(canvas);
+    Input.setDebugGate(() => likeDevLab() && devLabUnlocked());
     Settings.bind();
     selectedShipId = data().shipId || "lanca";
     resize();

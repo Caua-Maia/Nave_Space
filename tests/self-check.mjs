@@ -457,6 +457,47 @@ try {
   fail("T9 B1/B2: " + (err.message || String(err)));
 }
 
+// T10 (D9): Shift/Alt/Ctrl+F8 só funcionam no modo DEV, nunca em partida ranqueada
+try {
+  const ctx = makeContext();
+  const handlers = {};
+  ctx.navigator = {};
+  ctx.window = {
+    addEventListener: (type, fn) => {
+      (handlers[type] = handlers[type] || []).push(fn);
+    },
+  };
+  vm.runInContext(readText("js/input.js"), ctx, { filename: "js/input.js" });
+  const Input = vm.runInContext("Input", ctx);
+  Input.attach({ addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1, height: 1 }) });
+  const key = (type, code) => (handlers[type] || []).forEach((fn) => fn({ code, preventDefault() {} }));
+  const combo = (mod) => {
+    key("keydown", mod);
+    key("keydown", "F8");
+    const snap = Input.snapshot();
+    key("keyup", "F8");
+    key("keyup", mod);
+    Input.snapshot();
+    return { boss: snap.debugMegaBoss, prisma: snap.debugMegaPrisma, orbita: snap.debugMegaOrbita };
+  };
+  const run = () => [combo("ShiftLeft").boss, combo("AltLeft").prisma, combo("ControlLeft").orbita];
+  const ranked = run();
+  if (typeof Input.setDebugGate === "function") Input.setDebugGate(() => true);
+  const dev = run();
+  const game = readText("js/game.js");
+  const gateWired = /Input\.setDebugGate\(\s*\(\)\s*=>\s*likeDevLab\(\)/.test(game);
+  const updateGuard = /if \(likeDevLab\(\) && !megaEncounterActive\(\)\) \{\s*if \(input\.debugMegaOrbita\)/.test(game);
+  const problems = [];
+  if (ranked.some(Boolean)) problems.push("atalhos F8 ativos fora do modo DEV " + JSON.stringify(ranked));
+  if (!dev.every(Boolean)) problems.push("atalhos F8 não funcionam no modo DEV " + JSON.stringify(dev));
+  if (!gateWired) problems.push("game.js não liga Input.setDebugGate ao modo DEV");
+  if (!updateGuard) problems.push("game.js aceita atalhos de debug fora do modo DEV");
+  if (problems.length) problems.forEach((m) => fail("D9: " + m));
+  else ok("D9: Shift/Alt/Ctrl+F8 só disparam no modo DEV (ranqueado ignora)");
+} catch (err) {
+  fail("T10 D9: " + (err.message || String(err)));
+}
+
 if (failed) {
   console.error("\n" + failed + " falha(s)");
   process.exit(1);

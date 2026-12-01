@@ -8,6 +8,8 @@ const Input = (() => {
   let fireAllowed = true;
   let suppressFireUntil = 0;
   let boundCanvas = null;
+  // Atalhos de debug (Shift/Alt/Ctrl+F8) só valem quando o jogo liberar (modo DEV). Padrão: desligado.
+  let debugGate = () => false;
 
   // Gamepad / WASD: zona morta ~0,18. O limiar do analógico direito de tiro no celular fica em touch.js (TOUCH_FIRE_DEAD).
   const DEAD = 0.18;
@@ -120,12 +122,14 @@ const Input = (() => {
       keys.has("Escape") || keys.has("KeyP") || !!(pad && pad.start) || !!(touch && touch.pausePressed)
     );
     const confirmPressed = justPressed("ok", keys.has("Enter") || !!(pad && pad.confirm));
+    const debugOn = !!debugGate();
+    const f8 = debugOn && keys.has("F8");
     const shift = keys.has("ShiftLeft") || keys.has("ShiftRight");
     const alt = keys.has("AltLeft") || keys.has("AltRight");
-    const debugMegaBoss = justPressed("dbgMega", shift && keys.has("F8"));
-    const debugMegaPrisma = justPressed("dbgPrisma", alt && keys.has("F8"));
+    const debugMegaBoss = justPressed("dbgMega", f8 && shift);
+    const debugMegaPrisma = justPressed("dbgPrisma", f8 && alt);
     const ctrl = keys.has("ControlLeft") || keys.has("ControlRight");
-    const debugMegaOrbita = justPressed("dbgOrbita", ctrl && keys.has("F8"));
+    const debugMegaOrbita = justPressed("dbgOrbita", f8 && ctrl);
 
     return {
       move,
@@ -223,9 +227,14 @@ const Input = (() => {
     });
   }
 
+  function setDebugGate(fn) {
+    debugGate = typeof fn === "function" ? fn : () => false;
+  }
+
   return {
     attach,
     snapshot,
+    setDebugGate,
     setFireAllowed,
     clearPointerFire,
     mapClientToCanvas,
