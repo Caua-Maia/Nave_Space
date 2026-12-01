@@ -1,7 +1,7 @@
 {
-  "_doc": "Linha de base do último bump local do CACHE (v76), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
-  "base": "v76",
-  "cache": 76,
+  "_doc": "Linha de base do último bump local do CACHE (v77), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
+  "base": "v77",
+  "cache": 77,
   "published": {
     "site": "https://caua-maia.github.io/Nave_Space/",
     "branch": "stage-2",
@@ -36,8 +36,8 @@
       "sha256": "463250fe91eda820de51dee8ee1a1d39032cd776dfb02f78cc8ee1e7e73336a5"
     },
     "js/entities.js": {
-      "v": 61,
-      "sha256": "c2e442ac43659eebb9055f966da8169f56e1ebf64dbc8ee06af09a1b121c29e0"
+      "v": 62,
+      "sha256": "5de339daabef6899594679ae3eb4bdb938b52ad5f690f6998730663608d759df"
     },
     "js/save.js": {
       "v": 54,
@@ -68,16 +68,16 @@
       "sha256": "51b7c2bc91e422760bc6c0488d97d765462f652cdccdf8385eeea05b79cbdcfd"
     },
     "js/megaboss/megaboss-survival.js": {
-      "v": 46,
-      "sha256": "48d3be932b7f45f43bb8c12fbff65950ab4db65eba546c92cad8a7a42c80746c"
+      "v": 47,
+      "sha256": "216f6e2b6ff01cc61fb5411a42fee716fb1bb5f33e73adec021d66dce2920a94"
     },
     "js/megaboss/megaboss-prisma.js": {
-      "v": 46,
-      "sha256": "ec7480787340d8b01b3ca5f6be8fceab44a9686d43e5f0b55f6db0826f76098e"
+      "v": 47,
+      "sha256": "0cb2e4c221be0b09683b43afa976feb8677f7a848c18c604782b20e9026c8a67"
     },
     "js/megaboss/megaboss-orbita.js": {
-      "v": 46,
-      "sha256": "29e168e349b549dbfc8d43ef730f62cba70e71081a9907588491fde83f20ed50"
+      "v": 47,
+      "sha256": "a9f066f35cf92f081913acdba4f2d3fa4dae0e39822b2d4e1bb015be6dee7745"
     },
     "js/easter-egg-stars.js": {
       "v": 8,
@@ -96,16 +96,16 @@
       "sha256": "ce153efb89fc60798b047a9dfd556a143f17e82bb6580efcff8e605c460d3781"
     },
     "js/game/game-collide.js": {
-      "v": 2,
-      "sha256": "521b10924edcd333d52bf87c0040d03aa5e73d725cc79b9730540146925b762f"
+      "v": 3,
+      "sha256": "0de8afcd43e78f0d50c7fa6004318761b6c7d1b2be54c56efa54b6da4455fda9"
     },
     "js/game/game-spawn.js": {
       "v": 1,
       "sha256": "d28eb7e47cfcf45d8588f1c2a8106a337f6e5b557ca5efc8dee68a2fa2d03f03"
     },
     "js/game.js": {
-      "v": 84,
-      "sha256": "1153dd6b8a1ff2737ae31b2e0b8c2c2072fdd049697497f59d15907db5ee17f5"
+      "v": 85,
+      "sha256": "629b2d143ecd6a8a299656ee06c1b94cd886205e8891f56acf151ccbad9421b5"
     },
     "js/main.js": {
       "v": 43,
