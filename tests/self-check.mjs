@@ -1,8 +1,10 @@
 /**
  * Smoke tests de contrato (Node 18+). Não abre o browser.
+ * Inclui a base da reforma: index × sw.js, ids do DOM, Save, pools e SurvivalMega.
  * Rode: node tests/self-check.mjs
  */
-import { readFileSync } from "fs";
+import { readFileSync, existsSync } from "fs";
+import vm from "vm";
 import { createHash } from "crypto";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
@@ -104,6 +106,220 @@ try {
   else ok("validateScorePush aceita survival plausível");
 } catch (err) {
   fail(err.message || String(err));
+}
+
+/* ---------- Base da reforma (Etapa 0): contratos de estrutura ---------- */
+
+function readText(rel) {
+  return readFileSync(join(root, rel), "utf8");
+}
+
+function stripQuery(src) {
+  return String(src).split("?")[0].split("#")[0].replace(/^\.\//, "");
+}
+
+function sameSet(a, b) {
+  const onlyA = [...a].filter((x) => !b.has(x));
+  const onlyB = [...b].filter((x) => !a.has(x));
+  return { equal: onlyA.length === 0 && onlyB.length === 0, onlyA, onlyB };
+}
+
+function swFiles(swSrc) {
+  const m = swSrc.match(/const FILES = \[([\s\S]*?)\];/);
+  if (!m) throw new Error("Não achei FILES em sw.js");
+  return [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]);
+}
+
+const indexHtml = readText("index.html");
+const swSrc = readText("sw.js");
+
+// T1: scripts do index.html == arquivos JS do cache do sw.js, e todos existem
+try {
+  const scripts = [...indexHtml.matchAll(/<script\s+[^>]*src="([^"]+)"/g)].map((x) => stripQuery(x[1]));
+  const files = swFiles(swSrc).map(stripQuery);
+  const swJs = new Set(files.filter((f) => /\.js$/i.test(f)));
+  const cmp = sameSet(new Set(scripts), swJs);
+  if (!cmp.equal) {
+    fail(
+      "Scripts do index.html e FILES do sw.js divergem. Só no index: [" +
+        cmp.onlyA.join(", ") +
+        "] | só no sw.js: [" +
+        cmp.onlyB.join(", ") +
+        "]"
+    );
+  } else {
+    ok("index.html e sw.js listam os mesmos " + swJs.size + " scripts");
+  }
+  const missing = [...new Set([...scripts, ...files])].filter((f) => f && !existsSync(join(root, f)));
+  if (missing.length) fail("Arquivos referenciados que não existem: " + missing.join(", "));
+  else ok("Todos os arquivos do index.html e do sw.js existem");
+} catch (err) {
+  fail("T1 " + (err.message || String(err)));
+}
+
+// T2: versão do cache do sw.js == ?v= do registro do service worker
+try {
+  const c = swSrc.match(/const CACHE = "[^"]*?v(\d+)"/);
+  const r = indexHtml.match(/serviceWorker\.register\("sw\.js\?v=(\d+)"/);
+  if (!c || !r) fail("Não achei a versão do CACHE no sw.js ou o register no index.html");
+  else if (c[1] !== r[1]) fail("CACHE do sw.js (v" + c[1] + ") difere de sw.js?v=" + r[1] + " no index.html");
+  else ok("Versão do cache alinhada (v" + c[1] + ")");
+} catch (err) {
+  fail("T2 " + (err.message || String(err)));
+}
+
+// T3: todo id usado em GameUi.collectElements existe no index.html
+try {
+  const ui = readText("js/game/game-ui.js");
+  const body = ui.match(/function collectElements\(\)\s*\{([\s\S]*?)\n  \}/);
+  if (!body) throw new Error("Não achei collectElements em js/game/game-ui.js");
+  const ids = [...body[1].matchAll(/getElementById\("([^"]+)"\)/g)].map((x) => x[1]);
+  const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((x) => x[1]));
+  const missing = ids.filter((id) => !htmlIds.has(id));
+  if (!ids.length) fail("collectElements sem ids");
+  else if (missing.length) fail("ids de collectElements ausentes no index.html: " + missing.join(", "));
+  else ok("Os " + ids.length + " ids de collectElements existem no index.html");
+} catch (err) {
+  fail("T3 " + (err.message || String(err)));
+}
+
+// T4..T6: carrega entities/save/megaboss num contexto isolado (sem DOM)
+function makeContext() {
+  const store = new Map();
+  const localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+    clear: () => store.clear(),
+  };
+  const ctx = { console, crypto: globalThis.crypto, localStorage, window: {} };
+  vm.createContext(ctx);
+  return ctx;
+}
+
+const VM_FILES = [
+  "js/entities.js",
+  "js/save.js",
+  "js/megaboss/megaboss-titan.js",
+  "js/megaboss/megaboss-survival.js",
+  "js/megaboss/megaboss-prisma.js",
+  "js/megaboss/megaboss-orbita.js",
+];
+
+let sandbox = null;
+try {
+  const ctx = makeContext();
+  for (const f of VM_FILES) vm.runInContext(readText(f), ctx, { filename: f });
+  const kinds = vm.runInContext(
+    "[typeof Save, typeof BulletPool, typeof EnemyPool, typeof ParticlePool, typeof MegaBoss, typeof PrismaMega, typeof OrbitaMega, typeof SurvivalMega].join(',')",
+    ctx
+  );
+  if (kinds.split(",").some((k) => k === "undefined")) fail("Globais ausentes após carregar no vm: " + kinds);
+  else {
+    sandbox = ctx;
+    ok("entities.js, save.js e megaboss/* carregam no vm sem erro");
+  }
+} catch (err) {
+  fail("T4 carga no vm: " + (err.message || String(err)));
+}
+
+// T4: Save preserva história, quadro da história, sessão e options.showCoop
+if (sandbox) {
+  try {
+    const r = vm.runInContext(
+      `(() => {
+        const session = { v: 2, mode: "story", stage: 3, score: 4321 };
+        Save.setName("Piloto Teste");
+        Save.saveStory({ nextStage: 4, campaignScore: 9876, cleared: 3 });
+        Save.saveSession(session);
+        Save.setOptions({ showCoop: true });
+        Save.pushBoard("story", { name: "Piloto Teste", score: 777, extra: "fase 3" });
+        const d = Save.load();
+        return JSON.stringify({
+          story: d.story,
+          board: d.storyBoard.map((e) => e.score),
+          session: d.session,
+          showCoop: d.options && d.options.showCoop,
+          hasSession: Save.hasSession(),
+        });
+      })()`,
+      sandbox
+    );
+    const d = JSON.parse(r);
+    const problems = [];
+    if (!d.story || d.story.nextStage !== 4 || d.story.campaignScore !== 9876 || d.story.cleared !== 3) problems.push("story");
+    if (d.board.length !== 1 || d.board[0] !== 777) problems.push("storyBoard");
+    if (!d.session || d.session.v !== 2 || d.session.stage !== 3 || d.session.score !== 4321 || !d.hasSession) problems.push("session");
+    if (d.showCoop !== true) problems.push("options.showCoop");
+    if (problems.length) fail("Save não preservou: " + problems.join(", "));
+    else ok("Save preserva story, storyBoard, session e options.showCoop");
+  } catch (err) {
+    fail("T4 Save: " + (err.message || String(err)));
+  }
+}
+
+// T5: pools ignoram release duplo e obtain entrega objetos distintos
+if (sandbox) {
+  try {
+    const r = vm.runInContext(
+      `(() => {
+        const out = {};
+        const b1 = BulletPool.obtain(0, 0, 0, 1, true, "#fff", 1);
+        BulletPool.release(b1);
+        BulletPool.release(b1);
+        const b2 = BulletPool.obtain(0, 0, 0, 1, true, "#fff", 1);
+        const b3 = BulletPool.obtain(0, 0, 0, 1, true, "#fff", 1);
+        out.bullet = b2 !== b3;
+        const e1 = EnemyPool.obtain(10, 10, "chaser", 1);
+        EnemyPool.release(e1);
+        EnemyPool.release(e1);
+        const e2 = EnemyPool.obtain(10, 10, "chaser", 1);
+        const e3 = EnemyPool.obtain(10, 10, "chaser", 1);
+        out.enemy = e2 !== e3;
+        const p1 = ParticlePool.obtain(0, 0, "#fff", 1);
+        ParticlePool.release(p1);
+        ParticlePool.release(p1);
+        const p2 = ParticlePool.obtain(0, 0, "#fff", 1);
+        const p3 = ParticlePool.obtain(0, 0, "#fff", 1);
+        out.particle = p2 !== p3;
+        return JSON.stringify(out);
+      })()`,
+      sandbox
+    );
+    const d = JSON.parse(r);
+    const bad = Object.keys(d).filter((k) => !d[k]);
+    if (bad.length) fail("Pool devolveu o mesmo objeto duas vezes após release duplo: " + bad.join(", "));
+    else ok("Pools (bullet, enemy, particle) ignoram release duplo e entregam objetos distintos");
+  } catch (err) {
+    fail("T5 pools: " + (err.message || String(err)));
+  }
+}
+
+// T6: SurvivalMega cria titan/prisma/orbita em modo sobrevivência e pickType gira
+if (sandbox) {
+  try {
+    const r = vm.runInContext(
+      `(() => {
+        const made = ["titan", "prisma", "orbita"].map((id) => {
+          const b = SurvivalMega.createInstance(id, 400, -80, 0, 800, 600, 8);
+          return { id, profileId: b.profileId, survivalMode: b.survivalMode === true };
+        });
+        const rot = [0, 1, 2, 3, 4, 5].map((i) => SurvivalMega.pickType(i));
+        return JSON.stringify({ made, rot });
+      })()`,
+      sandbox
+    );
+    const d = JSON.parse(r);
+    const badMode = d.made.filter((m) => !m.survivalMode || m.profileId !== m.id).map((m) => m.id);
+    if (badMode.length) fail("SurvivalMega.createInstance sem survivalMode/perfil certo: " + badMode.join(", "));
+    else ok("SurvivalMega.createInstance (titan, prisma, orbita) com survivalMode === true");
+    // muralha e olho ainda não implementados: caem em titan
+    const expected = ["titan", "prisma", "orbita", "titan", "titan", "titan"];
+    if (d.rot.join(",") !== expected.join(",")) fail("pickType fora da rotação esperada: " + d.rot.join(","));
+    else ok("SurvivalMega.pickType gira titan → prisma → orbita (não implementados caem em titan)");
+  } catch (err) {
+    fail("T6 SurvivalMega: " + (err.message || String(err)));
+  }
 }
 
 if (failed) {
