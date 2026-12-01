@@ -1484,8 +1484,16 @@ try {
 }
 
 // E3-AUTH: js/auth.js — signup com body {}, sessão em nave-auth-v1, renova com < 60 s, offline resolve null, tag igual à do servidor
-function authContext(fetchImpl) {
+function authContext(fetchImpl, store) {
   const ctx = makeContext();
+  if (store) {
+    ctx.localStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+      clear: () => store.clear(),
+    };
+  }
   ctx.TextEncoder = TextEncoder;
   const log = { calls: [] };
   ctx.fetch = (url, opts) => {
@@ -1550,6 +1558,102 @@ try {
   else ok("E3-AUTH: auth.js faz signup {} → nave-auth-v1 (com legacyPilotId), renova com < 60 s, offline → null, tag = sha256('nave-tag:'+uid)");
 } catch (err) {
   fail("E3-AUTH: " + (err.message || String(err)));
+}
+
+
+// E3-O1: depois de um signup que falha, espera crescente em localStorage (60 s → 5 min → 15 min; 429 vai direto a 15 min)
+try {
+  const problems = [];
+  const near = (got, want, slack) => Math.abs(got - want) <= slack;
+  // 5 tentativas offline → 1 signup só, espera de ~60 s
+  let a = authContext(() => Promise.reject(new TypeError("Failed to fetch")));
+  const r = [];
+  for (let i = 0; i < 5; i++) r.push(await vm.runInContext("Auth.ensureSession()", a.ctx));
+  if (r.some((x) => x !== null)) problems.push("offline com espera deveria devolver null");
+  if (a.log.calls.length !== 1) problems.push("5 ensureSession offline geraram " + a.log.calls.length + " signups (esperado 1)");
+  const b1 = JSON.parse(vm.runInContext('localStorage.getItem("nave-auth-backoff-v1") || "null"', a.ctx));
+  if (!b1 || !near(b1.until, Date.now() + 60000, 2000) || b1.step !== 1) problems.push("1ª falha deveria esperar ~60 s: " + JSON.stringify(b1));
+  // espera expirou → nova tentativa; 2ª falha espera ~5 min
+  vm.runInContext('localStorage.setItem("nave-auth-backoff-v1", JSON.stringify({ until: Date.now() - 1, step: 1 }))', a.ctx);
+  await vm.runInContext("Auth.ensureSession()", a.ctx);
+  if (a.log.calls.length !== 2) problems.push("depois da espera não tentou de novo");
+  const b2 = JSON.parse(vm.runInContext('localStorage.getItem("nave-auth-backoff-v1") || "null"', a.ctx));
+  if (!b2 || !near(b2.until, Date.now() + 300000, 2000) || b2.step !== 2) problems.push("2ª falha deveria esperar ~5 min: " + JSON.stringify(b2));
+  // 3ª falha → 15 min
+  vm.runInContext('localStorage.setItem("nave-auth-backoff-v1", JSON.stringify({ until: Date.now() - 1, step: 2 }))', a.ctx);
+  await vm.runInContext("Auth.ensureSession()", a.ctx);
+  const b3 = JSON.parse(vm.runInContext('localStorage.getItem("nave-auth-backoff-v1") || "null"', a.ctx));
+  if (!b3 || !near(b3.until, Date.now() + 900000, 2000)) problems.push("3ª falha deveria esperar ~15 min: " + JSON.stringify(b3));
+  // 429 vai direto a 15 min, e não tenta de novo
+  a = authContext(() => jsonRes(429, { error: "too_many" }));
+  await vm.runInContext("Auth.ensureSession()", a.ctx);
+  await vm.runInContext("Auth.ensureSession()", a.ctx);
+  if (a.log.calls.length !== 1) problems.push("429 gerou " + a.log.calls.length + " signups");
+  const b429 = JSON.parse(vm.runInContext('localStorage.getItem("nave-auth-backoff-v1") || "null"', a.ctx));
+  if (!b429 || !near(b429.until, Date.now() + 900000, 2000)) problems.push("429 deveria esperar ~15 min: " + JSON.stringify(b429));
+  // signup ok apaga a espera
+  vm.runInContext('localStorage.setItem("nave-auth-backoff-v1", JSON.stringify({ until: Date.now() - 1, step: 2 }))', a.ctx);
+  a = authContext((url) =>
+    url.endsWith("/auth/v1/signup")
+      ? jsonRes(200, { access_token: "AT1", refresh_token: "RT1", expires_in: 3600, user: { id: UID_A, is_anonymous: true } })
+      : jsonRes(500, null)
+  );
+  vm.runInContext('localStorage.setItem("nave-auth-backoff-v1", JSON.stringify({ until: Date.now() - 1, step: 2 }))', a.ctx);
+  const okS = await vm.runInContext("Auth.ensureSession()", a.ctx);
+  const left = vm.runInContext('localStorage.getItem("nave-auth-backoff-v1")', a.ctx);
+  if (!okS || left) problems.push("signup ok deveria apagar a espera (ficou " + left + ")");
+  if (problems.length) problems.forEach((m) => fail("E3-O1 espera: " + m));
+  else ok("E3-O1: signup que falha gera espera 60 s → 5 min → 15 min no localStorage; 429 vai a 15 min; sucesso apaga a espera");
+} catch (err) {
+  fail("E3-O1 espera: " + (err.message || String(err)));
+}
+
+// E3-O2: duas abas (dois vm com o mesmo localStorage) — relê antes de renovar e antes de forget(), sem trocar o uid
+try {
+  const problems = [];
+  const UID_B = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const shared = new Map();
+  const sess = (access, refresh, expIn) =>
+    JSON.stringify({ access_token: access, refresh_token: refresh, uid: UID_A, expires_at: Math.floor(Date.now() / 1000) + expIn });
+  // A já leu a sessão válida; B grava tokens novos; A relê e não usa o cache velho
+  const a = authContext((url) => jsonRes(500, null), shared);
+  const b = authContext((url) => jsonRes(500, null), shared);
+  shared.set("nave-auth-v1", sess("AT0", "RT0", 3600));
+  const first = await vm.runInContext("Auth.ensureSession()", a.ctx);
+  if (!first || first.access_token !== "AT0") problems.push("aba A não leu a sessão inicial");
+  shared.set("nave-auth-v1", sess("AT2", "RT2", 3600));
+  const again = await vm.runInContext("Auth.ensureSession()", a.ctx);
+  if (!again || again.access_token !== "AT2") problems.push("aba A não relê o localStorage (continuou com " + (again && again.access_token) + ")");
+  if (a.log.calls.length) problems.push("aba A não deveria renovar uma sessão ainda válida da outra aba");
+  // refresh da aba A falha (token já girado); B já gravou a sessão nova; A não pode apagar nem criar outro uid
+  let wroteDuringRefresh = false;
+  const cStore = new Map();
+  const c = authContext((url, opts) => {
+    if (/grant_type=refresh_token/.test(url) && JSON.parse(opts.body).refresh_token === "RT0") {
+      cStore.set("nave-auth-v1", sess("AT2", "RT2", 3600));
+      wroteDuringRefresh = true;
+      return jsonRes(400, { error: "invalid_grant" });
+    }
+    if (/grant_type=refresh_token/.test(url) && JSON.parse(opts.body).refresh_token === "RT2") {
+      return jsonRes(200, { access_token: "AT3", refresh_token: "RT3", expires_in: 3600, user: { id: UID_A } });
+    }
+    if (/\/auth\/v1\/signup$/.test(url)) {
+      return jsonRes(200, { access_token: "ATX", refresh_token: "RTX", expires_in: 3600, user: { id: UID_B, is_anonymous: true } });
+    }
+    return jsonRes(500, null);
+  }, cStore);
+  cStore.set("nave-auth-v1", sess("AT0", "RT0", 30));
+  const kept = await vm.runInContext("Auth.ensureSession()", c.ctx);
+  const after = JSON.parse(cStore.get("nave-auth-v1") || "null");
+  if (!wroteDuringRefresh) problems.push("o teste não chegou a gravar a sessão da outra aba durante o refresh");
+  if (!kept || kept.uid !== UID_A) problems.push("aba A trocou o uid (ficou " + (kept && kept.uid) + ")");
+  if (after && after.uid === UID_B) problems.push("forget()+signup apagou o piloto da outra aba");
+  if (!after || (after.refresh_token !== "RT2" && after.refresh_token !== "RT3")) problems.push("sessão da outra aba foi perdida: " + JSON.stringify(after));
+  if (c.log.calls.some((x) => /signup$/.test(x.url))) problems.push("aba A fez signup e criaria outro uid");
+  if (problems.length) problems.forEach((m) => fail("E3-O2 abas: " + m));
+  else ok("E3-O2: duas abas com o mesmo localStorage — relê a sessão antes de renovar e não apaga o piloto da outra aba quando o refresh antigo falha");
+} catch (err) {
+  fail("E3-O2 abas: " + (err.message || String(err)));
 }
 
 // E3-SC2: cloud.js só fala com o ranking por RPC (nada de POST/GET direto em /rest/v1/scores)

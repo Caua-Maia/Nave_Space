@@ -3,7 +3,9 @@
 // Nunca trava o jogo: sem rede ou sem config, ensureSession() resolve null e o jogo segue offline.
 const Auth = (() => {
   const KEY = "nave-auth-v1";
+  const BACKOFF_KEY = "nave-auth-backoff-v1";
   const SKEW_SECONDS = 60;
+  const BACKOFF_STEPS = [60, 300, 900];
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   let base = "";
   let anonKey = "";
@@ -36,7 +38,6 @@ const Auth = (() => {
   }
 
   function read() {
-    if (cached) return cached;
     try {
       const raw = localStorage.getItem(KEY);
       const s = raw ? JSON.parse(raw) : null;
@@ -45,6 +46,7 @@ const Auth = (() => {
         return s;
       }
     } catch (err) {}
+    cached = null;
     return null;
   }
 
@@ -60,6 +62,40 @@ const Auth = (() => {
     try {
       localStorage.removeItem(KEY);
     } catch (err) {}
+  }
+
+  function readBackoff() {
+    try {
+      const b = JSON.parse(localStorage.getItem(BACKOFF_KEY) || "null");
+      if (b && typeof b.until === "number") return { until: b.until, step: Math.max(0, b.step | 0) };
+    } catch (err) {}
+    return { until: 0, step: 0 };
+  }
+
+  function writeBackoff(b) {
+    try {
+      localStorage.setItem(BACKOFF_KEY, JSON.stringify(b));
+    } catch (err) {}
+  }
+
+  function clearBackoff() {
+    try {
+      localStorage.removeItem(BACKOFF_KEY);
+    } catch (err) {}
+  }
+
+  function blocked() {
+    return readBackoff().until > Date.now();
+  }
+
+  function recordSignupFail(status) {
+    const prev = readBackoff();
+    const last = BACKOFF_STEPS.length - 1;
+    const idx = status === 429 ? last : Math.min(prev.step || 0, last);
+    writeBackoff({
+      until: Date.now() + BACKOFF_STEPS[idx] * 1000,
+      step: status === 429 ? last : Math.min(idx + 1, last),
+    });
   }
 
   function legacyFromSave() {
@@ -95,22 +131,42 @@ const Auth = (() => {
   }
 
   function signup() {
+    if (blocked()) return Promise.resolve(null);
     return post("/auth/v1/signup", {}).then((r) => {
       const s = fromResponse(r.body, null);
-      if (s) write(s);
-      return s;
+      if (s) {
+        clearBackoff();
+        write(s);
+        return s;
+      }
+      recordSignupFail(r.status);
+      return null;
     });
   }
 
   function refresh(prev) {
-    return post("/auth/v1/token?grant_type=refresh_token", { refresh_token: prev.refresh_token }).then((r) => {
-      const s = fromResponse(r.body, prev);
+    const latest = read();
+    if (
+      latest &&
+      latest.refresh_token !== prev.refresh_token &&
+      Number(latest.expires_at) - nowSeconds() > SKEW_SECONDS
+    ) {
+      return Promise.resolve(latest);
+    }
+    const used = (latest && latest.refresh_token) || prev.refresh_token;
+    return post("/auth/v1/token?grant_type=refresh_token", { refresh_token: used }).then((r) => {
+      const s = fromResponse(r.body, latest || prev);
       if (s) {
         write(s);
         return s;
       }
-      // refresh recusado (revogado/expirado): nova conta anônima; rede/5xx: segue offline
+      // refresh recusado: se outra aba já gravou um token novo, usa o dela; senão, nova conta
       if (r.status === 400 || r.status === 401 || r.status === 403) {
+        const other = read();
+        if (other && other.refresh_token && other.refresh_token !== used) {
+          if (Number(other.expires_at) - nowSeconds() > SKEW_SECONDS) return other;
+          return refresh(other);
+        }
         forget();
         return signup();
       }
@@ -123,10 +179,14 @@ const Auth = (() => {
     const force = !!(opts && opts.forceRefresh);
     const s = read();
     if (s && !force && Number(s.expires_at) - nowSeconds() > SKEW_SECONDS) return Promise.resolve(s);
+    if (!s && blocked()) return Promise.resolve(null);
     if (inflight) return inflight;
     inflight = Promise.resolve()
       .then(() => (s ? refresh(s) : signup()))
-      .catch(() => null)
+      .catch(() => {
+        if (!s) recordSignupFail(0);
+        return null;
+      })
       .then((r) => {
         inflight = null;
         return r;
@@ -170,5 +230,5 @@ const Auth = (() => {
       .catch(() => "");
   }
 
-  return { KEY, configure, ensureSession, authHeaders, uid, legacyPilotId, tagOf, forget };
+  return { KEY, BACKOFF_KEY, configure, ensureSession, authHeaders, uid, legacyPilotId, tagOf, forget };
 })();
