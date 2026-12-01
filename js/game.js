@@ -1051,7 +1051,13 @@
     if (typeof SurvivalMega !== "undefined") SurvivalMega.startEncounter();
     rocks.length = 0;
     drainEnemies(enemies);
+    // Boss clássico vivo sai de cena sem pontuar, com um "warp-out" para o jogador ver para onde ele foi.
+    bosses.forEach((b) => {
+      burst(b.x, b.y, b.color || "#ffffff", 26, 320);
+      burst(b.x, b.y, "#ffffff", 12, 180);
+    });
     bosses.length = 0;
+    if (els.bossHud) els.bossHud.classList.add("hidden");
     spawningEnabled = false;
     megaBoss = null;
     bossState = "WARN";

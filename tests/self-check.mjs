@@ -654,6 +654,61 @@ try {
   fail("T14 kamikaze em área: " + (err.message || String(err)));
 }
 
+// T15 (P3/B-3): mega que chega com boss clássico vivo tira o clássico sem pontos, com burst de saída e sem sobra de estado
+try {
+  const announceSrc = gameFnSource("announceSurvivalMega");
+  const ctx = freshGameContext();
+  const r = vm.runInContext(
+    `(() => {
+      const log = { bursts: [], addScore: 0, timers: 0, audio: [] };
+      const classList = () => { const set = new Set(); return { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) }; };
+      const els = { flash: { style: {} }, bossHud: { classList: classList() }, bossHudMega: { classList: classList() } };
+      const likeSurvival = () => true;
+      const megaEncounterActive = () => false;
+      const drainEnemies = () => {};
+      const comboTimerMax = () => 3;
+      const rumble = () => {};
+      const setTimeout = () => { log.timers++; };
+      const addScore = () => { log.addScore++; };
+      const burst = (x, y, color) => { log.bursts.push({ x, y, color }); };
+      AudioFx = new Proxy({}, { get: (_, k) => () => { log.audio.push(String(k)); } });
+      let rocks = [], enemies = [], spawningEnabled = true, megaBoss = null, bossState = "INACTIVE", bossWarnTimer = 0;
+      let comboGraceLeft = 0, combo = 0, comboTime = 0, survivalMegaTypeId = "titan", bossPhase = false, score = 4321;
+      const classic = new Boss(300, 200, "cruiser");
+      els.bossHud.classList.remove("hidden");
+      let bosses = [classic];
+      ${announceSrc}
+      announceSurvivalMega();
+      const atBoss = log.bursts.filter((b) => b.x === classic.x && b.y === classic.y);
+      return JSON.stringify({
+        bosses: bosses.length,
+        score,
+        addScore: log.addScore,
+        burstsAtBoss: atBoss.length,
+        bossHudHidden: els.bossHud.classList.contains("hidden"),
+        bossPhase,
+        bossState,
+        timers: log.timers,
+        bossSound: log.audio.filter((a) => a === "boss").length,
+      });
+    })()`,
+    ctx
+  );
+  const d = JSON.parse(r);
+  const problems = [];
+  if (d.bosses !== 0) problems.push("boss clássico continua em bosses[] (" + d.bosses + ")");
+  if (d.score !== 4321 || d.addScore) problems.push("clássico removido deu pontos");
+  if (!d.burstsAtBoss) problems.push("clássico some sem burst de saída na posição dele");
+  if (!d.bossHudHidden) problems.push("HUD do boss clássico continua visível");
+  if (d.bossPhase) problems.push("flag bossPhase ficou ligada");
+  if (d.bossState !== "WARN") problems.push("mega não entrou em WARN (" + d.bossState + ")");
+  if (d.timers > 1 || d.bossSound) problems.push("timers/sons extras ligados ao clássico " + JSON.stringify(d));
+  if (problems.length) problems.forEach((m) => fail("Mega remove clássico: " + m));
+  else ok("Mega remove o boss clássico sem pontos, com burst de saída e sem sobra (bosses[], HUD, bossPhase, timers, sons)");
+} catch (err) {
+  fail("T15 mega remove clássico: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
