@@ -1815,6 +1815,23 @@ try {
   fail("E3-SC7: " + (err.message || String(err)));
 }
 
+// E3-INT: o teste de integração existe, só aceita Supabase local e não carrega URL/chave de produção
+try {
+  const rel = "tests/e3-integration.mjs";
+  if (!existsSync(join(root, rel))) throw new Error(rel + " não existe");
+  const src = readText(rel);
+  const problems = [];
+  if (/sncenrdjoxbbzvlxyrcj|eyJ[A-Za-z0-9_-]{10,}/.test(src)) problems.push("contém URL ou chave de produção");
+  if (!/SUPABASE_URL/.test(src) || !/SUPABASE_ANON_KEY/.test(src)) problems.push("não lê SUPABASE_URL/SUPABASE_ANON_KEY do ambiente");
+  if (!/127\.0\.0\.1|localhost/.test(src) || !/só roda contra o Supabase local/.test(src)) problems.push("falta a trava de host local");
+  if (/service_role|SERVICE_ROLE|sb_secret/.test(src)) problems.push("menciona chave de serviço");
+  if (/writeFileSync\([^)]*js\//.test(src)) problems.push("escreve em js/ (o código de produção não pode mudar)");
+  if (problems.length) problems.forEach((m) => fail("E3-INT: " + m));
+  else ok("E3-INT: tests/e3-integration.mjs só local (trava de host), URL/anon por ambiente, sem chave de produção nem de serviço");
+} catch (err) {
+  fail("E3-INT: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
