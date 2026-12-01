@@ -1368,11 +1368,15 @@ try {
   const uid = "0b5e7a0c-1d2e-4f30-8a4b-5c6d7e8f9a0b";
   const session = { access_token: "AT", refresh_token: "RT", uid, expires_at: Math.floor(Date.now() / 1000) + 3600 };
   const g = bootGame({ storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: pid, name: "" }), "nave-auth-v1": JSON.stringify(session) } });
-  for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
-  g.k("GameUi.refreshTitle()");
   const tag = hexSha256("nave-tag:" + uid).slice(0, 4).toUpperCase();
   const want = "Conta #" + tag + " criada. Digite um nome para entrar no ranking.";
-  const got = String(g.ctx.document.getElementById("story-save").textContent);
+  let got = "";
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setImmediate(r));
+    g.k("GameUi.refreshTitle()");
+    got = String(g.ctx.document.getElementById("story-save").textContent);
+    if (got === want) break;
+  }
   const g0 = bootGame({ storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: pid, name: "" }) } });
   const got0 = String(g0.ctx.document.getElementById("story-save").textContent);
   if (got !== want) fail("E2-T10 título sem nome: esperado \"" + want + "\", veio \"" + got + "\"");
@@ -2691,6 +2695,139 @@ try {
   else ok("E4-B7: fase final do Prisma dispara anel 12+3 e a da Órbita mantém o salvo central sem nós");
 } catch (err) {
   fail("E4-B7 fase final: " + (err.message || String(err)));
+}
+
+
+// E4-F1: hitboxes novas — acerta dentro e erra fora da borda (círculo ou cápsula)
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const r = JSON.parse(
+    vm.runInContext(
+      `(() => {
+        const edge = (ship, dx, dy, cr, inside) => {
+          const hx = ship.x + dx, hy = ship.y + dy;
+          const hit = circleHitsShip(hx, hy, cr, ship);
+          return { hit, expect: inside };
+        };
+        const lanca = new Player(400, 300, "lanca");
+        lanca.aim = 0;
+        const dardo = new Player(400, 300, "dardo");
+        dardo.aim = 0;
+        const bastiao = new Player(400, 300, "bastiao");
+        const chaser = new Enemy(0, 0, "chaser", 1);
+        const shooter = new Enemy(0, 0, "shooter", 1);
+        const orbit = new Enemy(0, 0, "orbit", 1);
+        const swarm = new Enemy(0, 0, "swarm", 1);
+        const hunter = new Boss(0, 0, "mini_hunter");
+        const cruiser = new Boss(0, 0, "cruiser");
+        const titan = new MegaBoss(0, 0, { survivalMode: true });
+        const prisma = new PrismaMega(0, 0, { survivalMode: true });
+        const orbita = new OrbitaMega(0, 0, { survivalMode: true });
+        const eps = 0.4;
+        const cases = [];
+        // Lança círculo r=16 (desenho continua r=14)
+        cases.push(["lanca.r", lanca.r, 14]);
+        cases.push(["lanca.hitR", lanca.hitR, 16]);
+        cases.push(["lanca dentro", circleHitsShip(lanca.x + 16 - eps, lanca.y, 0, lanca), true]);
+        cases.push(["lanca fora", circleHitsShip(lanca.x + 16 + eps, lanca.y, 0, lanca), false]);
+        // Dardo cápsula: semi-eixo 14 × 6 (halfLen 8 + r 6)
+        cases.push(["dardo.r", dardo.r, 10]);
+        cases.push(["dardo.shape", dardo.hitShape, "capsule"]);
+        cases.push(["dardo ponta dentro", circleHitsShip(dardo.x + 14 - eps, dardo.y, 0, dardo), true]);
+        cases.push(["dardo ponta fora", circleHitsShip(dardo.x + 14 + eps, dardo.y, 0, dardo), false]);
+        cases.push(["dardo lado dentro", circleHitsShip(dardo.x, dardo.y + 6 - eps, 0, dardo), true]);
+        cases.push(["dardo lado fora", circleHitsShip(dardo.x, dardo.y + 6 + eps, 0, dardo), false]);
+        // O círculo antigo r=10 acertaria este ponto lateral; a cápsula não.
+        cases.push(["dardo não é círculo 10", circleHitsShip(dardo.x, dardo.y + 8, 0, dardo), false]);
+        cases.push(["bastiao.r", bastiao.r, 21]);
+        cases.push(["bastiao.hitR", bastiao.hitR, 23]);
+        cases.push(["bastiao dentro", circleHitsShip(bastiao.x + 23 - eps, bastiao.y, 0, bastiao), true]);
+        cases.push(["bastiao fora", circleHitsShip(bastiao.x + 23 + eps, bastiao.y, 0, bastiao), false]);
+        cases.push(["chaser", hitRadius(chaser), 11]);
+        cases.push(["shooter", hitRadius(shooter), 11]);
+        cases.push(["orbit", hitRadius(orbit), 22]);
+        cases.push(["swarm", hitRadius(swarm), 12]);
+        cases.push(["chaser dentro", circlesHit(0, 0, 0, 0, 11 - eps, hitRadius(chaser)), true]);
+        cases.push(["chaser fora", circlesHit(0, 0, 0, 0, 11 + eps, hitRadius(chaser)), false]);
+        cases.push(["hunter.r", hunter.r, 24]);
+        cases.push(["hunter.hitR", hitRadius(hunter), 16]);
+        cases.push(["cruiser.r", cruiser.r, 40]);
+        cases.push(["cruiser.hitR", hitRadius(cruiser), 27]);
+        cases.push(["titan.body", +titan.bodyHitRadius().toFixed(2), +(70 * 1.13).toFixed(2)]);
+        cases.push(["titan.vital", titan.vitalHitRadius({ r: 18 }), 23]);
+        cases.push(["prisma.escudo", prisma.bodyHitRadius(), 26]);
+        prisma.shieldActive = false;
+        cases.push(["prisma.aberto", prisma.bodyHitRadius(), 34]);
+        cases.push(["prisma.vitalPad", prisma.vitalHitPad, 5]);
+        cases.push(["orbita.vitalPad", orbita.vitalHitPad, 5]);
+        cases.push(["orbita.vital", orbita.vitalHitRadius({ r: 19 }), 24]);
+        return JSON.stringify(cases);
+      })()`,
+      ctx
+    )
+  );
+  for (const [name, got, want] of r) {
+    if (got !== want) problems.push(name + ": veio " + got + ", esperado " + want);
+  }
+  if (problems.length) problems.forEach((m) => fail("E4-F1 hitboxes: " + m));
+  else ok("E4-F1: hitboxes novas acertam dentro e erram fora da borda (cápsula do Dardo inclusive)");
+} catch (err) {
+  fail("E4-F1 hitboxes: " + (err.message || String(err)));
+}
+
+// E4-F2: chefes clássicos no Survival limpam o campo e só devolvem o spawn ao morrer o último
+try {
+  const problems = [];
+  const src = readText("js/game.js");
+  const collide = readText("js/game/game-collide.js");
+  if (!/function spawnBoss\(kind\)[\s\S]*?likeSurvival\(\)[\s\S]*?spawningEnabled = false/.test(src)) {
+    problems.push("spawnBoss no Survival deveria desligar o spawn e limpar o campo");
+  }
+  if (!/function restoreAddsAfterClassicBoss/.test(src)) problems.push("falta restoreAddsAfterClassicBoss");
+  if (!/restoreAddsAfterClassicBoss\(\)/.test(collide)) {
+    problems.push("a morte do último chefe clássico deveria chamar restoreAddsAfterClassicBoss");
+  }
+  if (problems.length) problems.forEach((m) => fail("E4-F2 campo clássico: " + m));
+  else ok("E4-F2: chefes clássicos no Survival limpam inimigos/rochas/tiros e restauram o spawn ao morrer");
+} catch (err) {
+  fail("E4-F2 campo clássico: " + (err.message || String(err)));
+}
+
+// E4-F3: telégrafo B do kamikaze (valores da proposta) e reduced-motion; timing/dano intactos
+try {
+  const problems = [];
+  const src = readText("js/entities.js");
+  if (!/KAMIKAZE_BLAST_R\s*=\s*56/.test(src)) problems.push("KAMIKAZE_BLAST_R deveria continuar 56");
+  if (!/KAMIKAZE_ARM_TIME\s*=\s*0\.7/.test(src)) problems.push("KAMIKAZE_ARM_TIME deveria continuar 0,7 s");
+  if (!/KAMIKAZE_BLAST_DMG\s*=\s*24/.test(src)) problems.push("KAMIKAZE_BLAST_DMG não deve mudar neste passo (24)");
+  if (!/1 \+ 0\.6 \* \(1 - k\)/.test(src)) problems.push("anel convergente deveria usar 56·(1+0,6·(1−k))");
+  if (!/prefers-reduced-motion: reduce/.test(readText("js/game.js"))) problems.push("falta prefers-reduced-motion no game.js");
+  if (!/telegraphLineScale/.test(src)) problems.push("falta telegraphLineScale (traço por dpr)");
+  if (!/0\.3, 0\.43, 0\.55, 0\.65/.test(src) && !/0.3, 0.43, 0.55, 0.65/.test(src)) {
+    problems.push("reduced-motion deveria usar os 4 alphas 0,30/0,43/0,55/0,65");
+  }
+  if (/blink/.test(src) && /drawArming[\s\S]*blink/.test(src)) problems.push("drawArming ainda pisca");
+  if (problems.length) problems.forEach((m) => fail("E4-F3 kamikaze B: " + m));
+  else ok("E4-F3: marca B do kamikaze com anel 89,6→56, reduced-motion e traço por dpr; timing e dano intactos");
+} catch (err) {
+  fail("E4-F3 kamikaze B: " + (err.message || String(err)));
+}
+
+// E4-F4: legibilidade dos tiros só no visual (hitbox, velocidade e dano iguais)
+try {
+  const problems = [];
+  const src = readText("js/entities.js");
+  if (!/BULLET_VIS_R_ENEMY\s*=\s*5/.test(src)) problems.push("raio visual mínimo dos tiros inimigos deveria ser 5");
+  if (!/ENEMY_SHOT_AMBER/.test(src) || !/#ffb347/.test(src)) problems.push("tiros inimigos ciano/azul deveriam desenhar em âmbar");
+  if (!/function bulletDrawRadius/.test(src) || !/function bulletDrawColor/.test(src)) {
+    problems.push("faltam os helpers de desenho do tiro");
+  }
+  if (!/this\.r = fromPlayer \? 3\.2 : 3\.8/.test(src)) problems.push("o raio de colisão do tiro não deveria mudar");
+  if (problems.length) problems.forEach((m) => fail("E4-F4 tiros visuais: " + m));
+  else ok("E4-F4: tiros inimigos com raio visual mínimo 5 e âmbar no desenho; colisão inalterada");
+} catch (err) {
+  fail("E4-F4 tiros visuais: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
