@@ -2850,6 +2850,68 @@ try {
   fail("E4-D1 faixas kamikaze: " + (err.message || String(err)));
 }
 
+
+// E4-D2: tiro inimigo ganha contorno e núcleo; o do jogador fica igual; colisão inalterada
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const r = JSON.parse(vm.runInContext(`(() => {
+    const rec = () => {
+      const ops = [];
+      const c = {
+        fillStyle: "", strokeStyle: "", shadowColor: "", shadowBlur: 0, lineWidth: 0,
+        save() { ops.push({ op: "save" }); },
+        restore() { ops.push({ op: "restore" }); },
+        beginPath() { ops.push({ op: "beginPath" }); },
+        fill() { ops.push({ op: "fill", fillStyle: c.fillStyle, r: c._r }); },
+        stroke() { ops.push({ op: "stroke", strokeStyle: c.strokeStyle, lineWidth: c.lineWidth, r: c._r }); },
+        arc(x, y, r) { c._r = r; ops.push({ op: "arc", x, y, r }); },
+      };
+      return { ctx: c, ops };
+    };
+    const enemy = new Bullet(100, 200, 0, 200, false, "#00ffff", 10);
+    const player = new Bullet(100, 200, 0, 200, true, "#4de8ff", 10);
+    const er = enemy.r, pr = player.r;
+    const e = rec();
+    enemy.draw(e.ctx);
+    const p = rec();
+    player.draw(p.ctx);
+    const eStroke = e.ops.filter((o) => o.op === "stroke");
+    const eCore = e.ops.filter((o) => o.op === "fill" && o.fillStyle === "#fff6c2");
+    const pStroke = p.ops.filter((o) => o.op === "stroke");
+    const pCore = p.ops.filter((o) => o.op === "fill" && o.fillStyle === "#fff6c2");
+    return JSON.stringify({
+      er, pr,
+      eStrokeN: eStroke.length,
+      eStrokeStyle: eStroke[0] && eStroke[0].strokeStyle,
+      eStrokeW: eStroke[0] && eStroke[0].lineWidth,
+      eStrokeR: eStroke[0] && +eStroke[0].r.toFixed(4),
+      eCoreN: eCore.length,
+      eCoreR: eCore[0] && +eCore[0].r.toFixed(4),
+      pStrokeN: pStroke.length,
+      pCoreN: pCore.length,
+      visR: typeof BULLET_VIS_R_ENEMY === "number" ? BULLET_VIS_R_ENEMY : null,
+    });
+  })()`, ctx));
+  if (r.er !== 3.8) problems.push("raio de colisão do tiro inimigo mudou (veio " + r.er + ")");
+  if (r.pr !== 3.2) problems.push("raio de colisão do tiro do jogador mudou (veio " + r.pr + ")");
+  if (r.eStrokeN < 1 || r.eStrokeStyle !== "rgba(0,0,0,0.85)" || r.eStrokeW !== 1.5)
+    problems.push("tiro inimigo deveria ter contorno rgba(0,0,0,0.85) com lineWidth 1,5 (veio " + JSON.stringify({ n: r.eStrokeN, s: r.eStrokeStyle, w: r.eStrokeW }) + ")");
+  const wantStrokeR = Math.max(0.5, (r.visR || 5) - 0.75);
+  if (Math.abs((r.eStrokeR || 0) - wantStrokeR) > 0.05)
+    problems.push("raio do contorno deveria ser rr-0,75 = " + wantStrokeR + " (veio " + r.eStrokeR + ")");
+  if (r.eCoreN < 1)
+    problems.push("tiro inimigo deveria ter núcleo #fff6c2");
+  else if (Math.abs((r.eCoreR || 0) - (r.visR || 5) * 0.42) > 0.05)
+    problems.push("raio do núcleo deveria ser 0,42·rr (veio " + r.eCoreR + ")");
+  if (r.pStrokeN !== 0 || r.pCoreN !== 0)
+    problems.push("tiro do jogador não deveria ganhar contorno nem núcleo (stroke=" + r.pStrokeN + ", core=" + r.pCoreN + ")");
+  if (problems.length) problems.forEach((m) => fail("E4-D2 tiro inimigo: " + m));
+  else ok("E4-D2: tiro inimigo com contorno e núcleo; o do jogador inalterado; colisão 3,8 / 3,2");
+} catch (err) {
+  fail("E4-D2 tiro inimigo: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));

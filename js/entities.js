@@ -303,6 +303,20 @@ class Bullet {
     ctx.beginPath();
     ctx.arc(this.x, this.y, rr, 0, TAU);
     ctx.fill();
+    if (!this.fromPlayer && !chain) {
+      ctx.shadowBlur = 0;
+      // contorno escuro por dentro da borda (não aumenta o raio visual 5)
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(0,0,0,0.85)";
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, Math.max(0.5, rr - 0.75), 0, TAU);
+      ctx.stroke();
+      // núcleo claro (inimigo = anel quente com miolo claro; jogador = disco cheio)
+      ctx.fillStyle = "#fff6c2";
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, rr * 0.42, 0, TAU);
+      ctx.fill();
+    }
     ctx.restore();
   }
 }
