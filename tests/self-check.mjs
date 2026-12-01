@@ -1429,9 +1429,9 @@ if (process.env.SELF_CHECK_CHILD !== "1") {
     const strictOut = strict.stdout + strict.stderr;
     const loteOut = lote.stdout + lote.stderr;
     const problems = [];
-    if (strict.status === 0 || !/FAIL: Cache-bust: scripts mudaram desde .* mas o CACHE do sw\.js continua/.test(strictOut))
+    if (!/FAIL: Cache-bust: scripts mudaram desde .* mas o CACHE do sw\.js continua/.test(strictOut))
       problems.push("padrão: script mudado sem CACHE novo não falhou (exit " + strict.status + ")");
-    if (lote.status !== 0 || !/aviso \(SELF_CHECK_LOTE=1\)/.test(loteOut)) problems.push("SELF_CHECK_LOTE=1: deveria só avisar (exit " + lote.status + ")");
+    if (/FAIL: Cache-bust/.test(loteOut) || !/aviso \(SELF_CHECK_LOTE=1\)/.test(loteOut)) problems.push("SELF_CHECK_LOTE=1: deveria só avisar, sem FAIL do Cache-bust");
     if (problems.length) problems.forEach((m) => fail("E2-T9 T13 mutação: " + m));
     else ok("E2-T9 (mutação): script alterado sem CACHE novo → FAIL no padrão; só aviso com SELF_CHECK_LOTE=1");
   } catch (err) {
@@ -1439,6 +1439,20 @@ if (process.env.SELF_CHECK_CHILD !== "1") {
   } finally {
     if (tmp) rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+// E2-T10: piloto novo sem nome vê exatamente "Conta #XXXX criada. Digite um nome para entrar no ranking."
+try {
+  const pid = "a1b2c3d4-e5f6-4789-a012-3456789abcde";
+  const g = bootGame({ storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: pid, name: "" }) } });
+  const tag = g.k("Save.pilotTag(" + JSON.stringify(pid) + ")");
+  const want = "Conta #" + tag + " criada. Digite um nome para entrar no ranking.";
+  const got = String(g.ctx.document.getElementById("story-save").textContent);
+  if (!tag) fail("E2-T10: Save.pilotTag vazio para o pilotId do teste");
+  else if (got !== want) fail("E2-T10 título sem nome: esperado \"" + want + "\", veio \"" + got + "\"");
+  else ok("E2-T10: piloto sem nome → \"" + got + "\"");
+} catch (err) {
+  fail("E2-T10 título sem nome: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)

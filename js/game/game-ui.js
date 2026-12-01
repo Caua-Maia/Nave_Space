@@ -60,9 +60,19 @@ const GameUi = (() => {
     syncMenuPointer();
   }
 
+  function pilotTagOf(s) {
+    return typeof Save.pilotTag === "function" ? Save.pilotTag(s.pilotId) : "";
+  }
+
   function pilotIdHint(s) {
-    const tag = typeof Save.pilotTag === "function" ? Save.pilotTag(s.pilotId) : "";
+    const tag = pilotTagOf(s);
     return tag ? ` · conta #${tag}` : "";
+  }
+
+  /** "Conta #XXXX criada." (ou "Conta criada." sem tag) para o piloto que ainda não tem nome. */
+  function newAccountText(s) {
+    const tag = pilotTagOf(s);
+    return tag ? `Conta #${tag} criada.` : "Conta criada.";
   }
 
   function purgeSurvivalSession() {
@@ -130,7 +140,7 @@ const GameUi = (() => {
     if (!story) {
       e.storySave.textContent = s.name
         ? `${s.name}${idHint}`
-        : `Conta${idHint} criada. Digite um nome para gravar no ranking.`;
+        : `${newAccountText(s)} Digite um nome para entrar no ranking.`;
       return;
     }
     if (sess && sess.mode === "story") {
@@ -141,7 +151,7 @@ const GameUi = (() => {
     } else {
       e.storySave.textContent = s.name
         ? `${s.name}${idHint} · história na fase ${s.story.nextStage} / ${stages} · score campanha ${s.story.campaignScore.toLocaleString("pt-BR")}`
-        : `Conta${idHint} criada. Digite um nome para gravar ranking e progresso da história.`;
+        : `${newAccountText(s)} Digite um nome para gravar ranking e progresso da história.`;
     }
   }
 
