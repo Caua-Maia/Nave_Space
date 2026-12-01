@@ -186,7 +186,10 @@ const Cloud = (() => {
       runExpiry[body.run_id] = Number.isFinite(until) ? until : Date.now() + RUN_TTL_MS;
       return body.run_id;
     }
-    lastStartReason = (body && body.reason) || "network";
+    if (body && body.reason) lastStartReason = String(body.reason);
+    else if (r && r.kind === "http") lastStartReason = r.status === 429 ? "rate_limit" : r.status >= 500 ? "network" : "rejected";
+    else if (r && r.kind === "auth") lastStartReason = "auth";
+    else lastStartReason = "network";
     return null;
   }
 

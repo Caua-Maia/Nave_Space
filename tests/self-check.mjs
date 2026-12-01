@@ -1514,6 +1514,14 @@ function authContext(fetchImpl, store) {
 function jsonRes(status, body) {
   return Promise.resolve({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) });
 }
+function textRes(status, text) {
+  return Promise.resolve({
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => Promise.reject(new SyntaxError("not json")),
+    text: () => Promise.resolve(text == null ? "" : String(text)),
+  });
+}
 const UID_A = "0b5e7a0c-1d2e-4f30-8a4b-5c6d7e8f9a0b";
 try {
   if (!existsSync(join(root, "js/auth.js"))) throw new Error("js/auth.js não existe");
@@ -2169,6 +2177,95 @@ try {
   else ok("E3-FO4: sync/pull de pilots não levam next_stage/campaign_score/cleared; a História local fica intacta");
 } catch (err) {
   fail("E3-FO4 pilots: " + (err.message || String(err)));
+}
+
+// E3-BR1: start_run só repete e fala "network" em falha real de rede; HTTP 4xx (mesmo sem JSON) leva o motivo certo e não fala "sem conexão"
+try {
+  const problems = [];
+  const cases = [
+    [400, "rejected"],
+    [403, "rejected"],
+    [404, "rejected"],
+    [429, "rate_limit"],
+  ];
+  for (const [status, reason] of cases) {
+    const fake = fakeSupabase();
+    const handler = (url, o) => {
+      if (/\/rest\/v1\/rpc\/start_run$/.test(url)) return textRes(status, "nope");
+      return fake.handler(url, o);
+    };
+    const { ctx, log } = cloudContext(handler);
+    const id = await vm.runInContext('Cloud.startRun("lanca")', ctx);
+    const why = vm.runInContext("Cloud.startReason()", ctx);
+    const starts = log.fetches.filter((u) => /rpc\/start_run$/.test(u)).length;
+    if (id !== null) problems.push(status + ": deveria devolver null (id=" + id + ")");
+    if (why !== reason) problems.push(status + ": startReason=" + JSON.stringify(why) + " (esperado " + reason + ")");
+    if (starts !== 1) problems.push(status + ": repetiu start_run (" + starts + " chamadas)");
+  }
+  {
+    let n = 0;
+    const fake = fakeSupabase();
+    const handler = (url, o) => {
+      if (/\/rest\/v1\/rpc\/start_run$/.test(url)) {
+        n += 1;
+        return textRes(503, "unavailable");
+      }
+      return fake.handler(url, o);
+    };
+    const { ctx } = cloudContext(handler);
+    await vm.runInContext('Cloud.startRun("lanca")', ctx);
+    const why = vm.runInContext("Cloud.startReason()", ctx);
+    if (n !== 2) problems.push("503 deveria tentar de novo (chamadas=" + n + ")");
+    if (why !== "network") problems.push("503 deveria ser network, veio " + JSON.stringify(why));
+  }
+  {
+    const fake = fakeSupabase();
+    const handler = (url, o) => {
+      if (/\/rest\/v1\/rpc\/start_run$/.test(url)) return textRes(429, "rate limited");
+      return fake.handler(url, o);
+    };
+    const g = bootGame({
+      storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Ana" }) },
+      fetchImpl: handler,
+    });
+    g.click("btn-enter");
+    g.click("btn-survival");
+    g.click("btn-ship-go");
+    await settle();
+    g.k("k.gameOver()");
+    g.ctx.document.getElementById("over-name").value = "Ana";
+    g.click("btn-save-score");
+    await settle();
+    const msg = String(g.ctx.document.getElementById("save-msg").textContent);
+    if (/sem conexão/.test(msg)) problems.push("HTTP 429 no start_run falou de conexão: " + msg);
+    if (!/Muitas partidas seguidas/.test(msg)) problems.push("HTTP 429 no start_run: " + msg);
+  }
+  {
+    const fake = fakeSupabase();
+    const handler = (url, o) => {
+      if (/\/rest\/v1\/rpc\/start_run$/.test(url)) return textRes(403, "forbidden");
+      return fake.handler(url, o);
+    };
+    const g = bootGame({
+      storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Ana" }) },
+      fetchImpl: handler,
+    });
+    g.click("btn-enter");
+    g.click("btn-survival");
+    g.click("btn-ship-go");
+    await settle();
+    g.k("k.gameOver()");
+    g.ctx.document.getElementById("over-name").value = "Ana";
+    g.click("btn-save-score");
+    await settle();
+    const msg = String(g.ctx.document.getElementById("save-msg").textContent);
+    if (/sem conexão/.test(msg)) problems.push("HTTP 403 no start_run falou de conexão: " + msg);
+    if (!/Nuvem recusou/.test(msg)) problems.push("HTTP 403 no start_run deveria recusar sem falar de conexão: " + msg);
+  }
+  if (problems.length) problems.forEach((m) => fail("E3-BR1 start_run 4xx: " + m));
+  else ok("E3-BR1: start_run em HTTP 400/403/404/429 (corpo não JSON) não repete e guarda o motivo certo; só rede/5xx repetem; o jogo não diz 'sem conexão'");
+} catch (err) {
+  fail("E3-BR1 start_run 4xx: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)

@@ -927,6 +927,9 @@
         if (startFailReason === "rate_limit" || startFailReason === "busy") {
           return "Muitas partidas seguidas; esta não vale para o ranking.";
         }
+        if (startFailReason === "rejected" || startFailReason === "auth") {
+          return "Nuvem recusou o envio.";
+        }
         return "Esta partida não vale para o ranking global (sem conexão no início).";
       case "rejected":
         return "Nuvem recusou o envio.";
