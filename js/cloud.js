@@ -121,16 +121,12 @@ const Cloud = (() => {
   }
 
   function pilotBody(data, uid) {
-    const story = data.story || {};
     const name = typeof Save.normalizeName === "function" ? Save.normalizeName(data.name) : null;
     if (!uid || !name) return null;
     return {
       id: uid,
       name,
       ship_id: shipId(data.shipId),
-      next_stage: Math.max(1, Math.min(8, story.nextStage | 0 || 1)),
-      campaign_score: Math.max(0, story.campaignScore | 0),
-      cleared: Math.max(0, Math.min(8, story.cleared | 0)),
       options: data.options || {},
       updated_at: new Date().toISOString(),
     };
@@ -169,23 +165,9 @@ const Cloud = (() => {
         if (!rows) return null;
         const row = rows[0];
         if (!row) {
-          // primeira sessão desta conta: o progresso local vai para a linha nova (id = uid)
+          // primeira sessão desta conta: sobe o perfil (nome, nave, opções) na linha nova (id = uid)
           sync();
           return null;
-        }
-        const local = Save.load();
-        const cloudCleared = row.cleared | 0;
-        const localCleared = local.story.cleared | 0;
-        const cloudScore = row.campaign_score | 0;
-        const localScore = local.story.campaignScore | 0;
-        if (cloudCleared > localCleared || (cloudCleared === localCleared && cloudScore >= localScore)) {
-          Save.saveStory({
-            nextStage: row.next_stage || 1,
-            campaignScore: cloudScore,
-            cleared: cloudCleared,
-          });
-        } else {
-          sync();
         }
         Save.setShip(shipId(row.ship_id));
         if (row.options && typeof row.options === "object") Save.setOptions(row.options);

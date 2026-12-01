@@ -2118,6 +2118,52 @@ try {
   fail("E3-TIMEOUT: " + (err.message || String(err)));
 }
 
+
+// E3-FO4: sync/pull de pilots não enviam nem gravam next_stage, campaign_score e cleared (progresso da História fica local)
+try {
+  const problems = [];
+  const src = readText("js/cloud.js");
+  if (/next_stage|campaign_score/.test(src)) problems.push("cloud.js ainda menciona next_stage/campaign_score");
+  const posts = [];
+  const fake = fakeSupabase();
+  const handler = (url, o) => {
+    if (/\/rest\/v1\/pilots/.test(url) && o && String(o.method || "GET").toUpperCase() === "POST") {
+      posts.push(JSON.parse(o.body || "{}"));
+      return jsonRes(200, []);
+    }
+    if (/\/rest\/v1\/pilots/.test(url)) {
+      return jsonRes(200, [{ id: UID_A, name: "Ana", ship_id: "dardo", next_stage: 8, campaign_score: 999999, cleared: 8, options: {} }]);
+    }
+    return fake.handler(url, o);
+  };
+  const { ctx } = cloudContext(handler);
+  ctx.setTimeout = setTimeout;
+  ctx.clearTimeout = clearTimeout;
+  vm.runInContext('Save.setName("Ana"); Save.saveStory({ nextStage: 4, campaignScore: 123456, cleared: 3 });', ctx);
+  await vm.runInContext("Auth.ensureSession()", ctx);
+  vm.runInContext("Cloud.sync()", ctx);
+  await new Promise((r) => setTimeout(r, 500));
+  if (!posts.length) problems.push("Cloud.sync não enviou o perfil");
+  else {
+    const body = posts[0];
+    for (const k of ["next_stage", "campaign_score", "cleared"]) {
+      if (Object.prototype.hasOwnProperty.call(body, k)) problems.push("sync ainda envia " + k + "=" + body[k]);
+    }
+  }
+  const storyBefore = JSON.parse(vm.runInContext("JSON.stringify(Save.load().story)", ctx));
+  await vm.runInContext("Cloud.pull()", ctx);
+  const storyAfter = JSON.parse(vm.runInContext("JSON.stringify(Save.load().story)", ctx));
+  if (JSON.stringify(storyBefore) !== JSON.stringify(storyAfter)) {
+    problems.push("pull alterou o progresso da História: " + JSON.stringify(storyBefore) + " → " + JSON.stringify(storyAfter));
+  }
+  const ship = vm.runInContext("Save.load().shipId", ctx);
+  if (ship !== "dardo") problems.push("pull deveria continuar aplicando a nave (" + ship + ")");
+  if (problems.length) problems.forEach((m) => fail("E3-FO4 pilots: " + m));
+  else ok("E3-FO4: sync/pull de pilots não levam next_stage/campaign_score/cleared; a História local fica intacta");
+} catch (err) {
+  fail("E3-FO4 pilots: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
