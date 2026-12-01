@@ -1,7 +1,15 @@
 {
-  "_doc": "Linha de base da última versão publicada (CACHE v72). Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\". Atualize este arquivo junto com o bump do CACHE.",
+  "_doc": "Linha de base do último bump local do CACHE (v72), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
   "base": "v72",
   "cache": 72,
+  "published": {
+    "site": "https://caua-maia.github.io/Nave_Space/",
+    "branch": "stage-2",
+    "commit": "10dc8e8",
+    "cache": 62,
+    "deployedAt": "2026-11-13T10:43:50-03:00",
+    "checked": "2026-12-01"
+  },
   "files": {
     "js/features.js": {
       "v": 1,

@@ -1487,6 +1487,21 @@ try {
   fail("E2-T11 flags travadas: " + (err.message || String(err)));
 }
 
+// E2-T12: tests/asset-versions.json não chama de "publicada" uma base que não está no ar; o que está no GitHub Pages fica em "published"
+try {
+  const av = JSON.parse(readText("tests/asset-versions.json"));
+  const pub = av.published || {};
+  const problems = [];
+  if (!(pub.cache > 0) || !pub.branch || !pub.site || !pub.checked) problems.push("bloco published {site, branch, cache, checked} ausente ou incompleto");
+  if (/publicad/i.test(av._doc || "") && /última versão publicada/i.test(av._doc) && pub.cache !== av.cache)
+    problems.push("_doc diz que a base v" + av.cache + " é a última versão publicada, mas o Pages está em v" + pub.cache);
+  if (pub.cache > av.cache) problems.push("published.cache (v" + pub.cache + ") maior que a base local (v" + av.cache + ")");
+  if (problems.length) problems.forEach((m) => fail("E2-T12 asset-versions: " + m));
+  else ok("E2-T12: base local v" + av.cache + " separada do publicado (" + pub.branch + " v" + pub.cache + ", conferido em " + pub.checked + ")");
+} catch (err) {
+  fail("E2-T12 asset-versions: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
