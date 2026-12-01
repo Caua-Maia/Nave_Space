@@ -756,6 +756,63 @@ try {
   fail("T14 kamikaze em área: " + (err.message || String(err)));
 }
 
+// T16 (revalidação item 3): encostar no kamikaze durante o aviso detona a explosão em área (roda o GameCollide.run real);
+// fora do aviso o contato continua como antes (30 e some).
+try {
+  const strikeSrc = gameFnSource("strike");
+  const resolveSrc = gameFnSource("resolveSpentDrones");
+  const touch = (arming) => {
+    const ctx = freshGameContext();
+    Object.assign(ctx, { combo: 0, comboTime: 0, shake: 0, remote: null, blastRings: [] });
+    vm.runInContext(readText("js/game/game-collide.js"), ctx, { filename: "js/game/game-collide.js" });
+    const r = vm.runInContext(
+      `(() => {
+        const W = 1280, H = 720, dt = 1 / 60;
+        const linkHost = () => false;
+        const rumble = () => {};
+        const comboTimerMax = () => 3;
+        const burst = () => {};
+        ${strikeSrc}
+        ${resolveSrc}
+        player = new Player(600, 400, "lanca");
+        bossDrones = [];
+        const dr = new BossDrone(${arming ? 600 + 2 : 900}, 400, "kamikaze", { x: ${arming ? 600 + 2 : 300}, y: 400 });
+        if (${arming}) dr.update(dt, W, H, player, null); // chega ao ponto e entra no aviso
+        dr.x = 610; dr.y = 400; // encostado no casco
+        bossDrones.push(dr);
+        const armingBefore = dr.armLeft >= 0 && !dr.spent;
+        const base = {
+          getBullets: () => [], getRocks: () => [], getEnemies: () => [], getBosses: () => [], getPowers: () => [],
+          getPlayer: () => player, getRemote: () => null, getMegaBoss: () => null, getBossState: () => "FIGHT",
+          getBossDrones: () => bossDrones, getMode: () => "survival", getStageId: () => 1, getBossPhase: () => false,
+          caps: () => ({ rockMax: 10 }), linkHost, strike, burst, resolveSpentDrones,
+        };
+        GameBridge = { k: new Proxy(base, { get: (o, k) => (k in o ? o[k] : () => {}) }) };
+        const hp0 = player.hp;
+        GameCollide.run();
+        const perks = shipPerks("lanca");
+        const mul = (perks.hullDmgMul || 1) * (perks.incomingDmgMul || 1);
+        return JSON.stringify({ armingBefore, lost: hp0 - player.hp, left: bossDrones.length, rings: blastRings.length,
+          blast: (typeof KAMIKAZE_BLAST_DMG !== "undefined" ? KAMIKAZE_BLAST_DMG : -1) * mul, contact: 30 * mul });
+      })()`,
+      ctx
+    );
+    return JSON.parse(r);
+  };
+  const armed = touch(true);
+  const flying = touch(false);
+  const problems = [];
+  if (!armed.armingBefore) problems.push("cenário inválido: kamikaze não estava em aviso");
+  if (armed.lost !== armed.blast || armed.left !== 0 || armed.rings !== 1)
+    problems.push("contato durante o aviso deveria detonar a explosão em área (" + armed.blast + " HP + anel) " + JSON.stringify(armed));
+  if (flying.armingBefore || flying.lost !== flying.contact || flying.left !== 0 || flying.rings !== 0)
+    problems.push("contato em voo mudou (esperado " + flying.contact + " e sumir, sem explosão) " + JSON.stringify(flying));
+  if (problems.length) problems.forEach((m) => fail("Kamikaze contato: " + m));
+  else ok("Kamikaze contato: durante o aviso detona a explosão em área (" + armed.lost + " HP); em voo segue " + flying.lost + " e some");
+} catch (err) {
+  fail("T16 kamikaze contato: " + (err.message || String(err)));
+}
+
 // T15 (P3/B-3): mega que chega com boss clássico vivo tira o clássico sem pontos, com burst de saída e sem sobra de estado
 try {
   const announceSrc = gameFnSource("announceSurvivalMega");

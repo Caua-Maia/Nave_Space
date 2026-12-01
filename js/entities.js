@@ -701,6 +701,17 @@ class BossDrone {
     this.x += (dx / d) * stepLen;
     this.y += (dy / d) * stepLen;
   }
+  /** Kamikaze parado no ponto, contando o aviso. */
+  isArming() {
+    return this.kind === "kamikaze" && !this.spent && this.armLeft >= 0;
+  }
+  /** Encerra o aviso agora: a explosão em área é resolvida por quem remove drones gastos. */
+  detonateNow() {
+    if (this.kind !== "kamikaze" || this.spent) return;
+    this.armLeft = 0;
+    this.detonated = true;
+    this.spent = true;
+  }
   /** Nave dentro da explosão (anel de raio KAMIKAZE_BLAST_R encostando no casco). */
   blastHits(ship) {
     if (!ship || ship.hp <= 0) return false;

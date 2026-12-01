@@ -145,13 +145,18 @@ const GameCollide = (() => {
         if (dist2(megaBoss, ship) < (megaBoss.r * 0.85 + ship.r) * (megaBoss.r * 0.85 + ship.r)) c.strike(ship, 22);
       });
     }
+    let armedTouched = false;
     for (let di = bossDrones.length - 1; di >= 0; di--) {
       const dr = bossDrones[di];
       let hitDrone = false;
       for (let si = 0; si < bodyShips.length && !hitDrone; si++) {
         const ship = bodyShips[si];
         if (dist2(dr, ship) < (dr.r + ship.r) * (dr.r + ship.r)) {
-          if (dr.kind === "kamikaze") {
+          if (dr.kind === "kamikaze" && dr.isArming()) {
+            // Encostar durante o aviso detona a explosão em área (mesmo raio e dano para todas as naves).
+            dr.detonateNow();
+            armedTouched = true;
+          } else if (dr.kind === "kamikaze") {
             c.strike(ship, 30);
             c.burst(dr.x, dr.y, "#ff3355", 14, 240);
             bossDrones.splice(di, 1);
@@ -163,6 +168,7 @@ const GameCollide = (() => {
         }
       }
     }
+    if (armedTouched) c.resolveSpentDrones();
     for (let i = powers.length - 1; i >= 0; i--) {
       const p = powers[i];
       let took = false;

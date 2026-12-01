@@ -2445,6 +2445,7 @@
       multiplier,
       survivalDifficulty,
       strike,
+      resolveSpentDrones,
       grantPower,
       addScore,
       cutBullet,
