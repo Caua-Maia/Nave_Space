@@ -2755,7 +2755,7 @@ try {
         cases.push(["cruiser.r", cruiser.r, 40]);
         cases.push(["cruiser.hitR", hitRadius(cruiser), 27]);
         cases.push(["titan.body", +titan.bodyHitRadius().toFixed(2), +(70 * 1.13).toFixed(2)]);
-        cases.push(["titan.vital", titan.vitalHitRadius({ r: 18 }), 23]);
+        cases.push(["titan.vital", titan.vitalHitRadius({ r: 18 }), 34]);
         cases.push(["prisma.escudo", prisma.bodyHitRadius(), 26]);
         prisma.shieldActive = false;
         cases.push(["prisma.aberto", prisma.bodyHitRadius(), 34]);
@@ -2910,6 +2910,32 @@ try {
   else ok("E4-D2: tiro inimigo com contorno e núcleo; o do jogador inalterado; colisão 3,8 / 3,2");
 } catch (err) {
   fail("E4-D2 tiro inimigo: " + (err.message || String(err)));
+}
+
+
+// E4-M1: margem dos vitais do Titã volta a +16; Prisma e Órbita seguem em +5
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const r = JSON.parse(vm.runInContext(`(() => {
+    const titan = new MegaBoss(0, 0, { survivalMode: true });
+    const prisma = new PrismaMega(0, 0, { survivalMode: true });
+    const orbita = new OrbitaMega(0, 0, { survivalMode: true });
+    return JSON.stringify({
+      titan: titan.vitalHitRadius({ r: 18 }),
+      prismaPad: prisma.vitalHitPad,
+      prisma: prisma.vitalHitRadius({ r: 20 }),
+      orbitaPad: orbita.vitalHitPad,
+      orbita: orbita.vitalHitRadius({ r: 19 }),
+    });
+  })()`, ctx));
+  if (r.titan !== 34) problems.push("Titã deveria ter pad +16 (18+16=34; veio " + r.titan + ")");
+  if (r.prismaPad !== 5 || r.prisma !== 25) problems.push("Prisma deveria permanecer com pad +5 (veio pad=" + r.prismaPad + ", r=" + r.prisma + ")");
+  if (r.orbitaPad !== 5 || r.orbita !== 24) problems.push("Órbita deveria permanecer com pad +5 (veio pad=" + r.orbitaPad + ", r=" + r.orbita + ")");
+  if (problems.length) problems.forEach((m) => fail("E4-M1 pad do Titã: " + m));
+  else ok("E4-M1: vitais do Titã com pad +16; Prisma e Órbita permanecem em +5");
+} catch (err) {
+  fail("E4-M1 pad do Titã: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)

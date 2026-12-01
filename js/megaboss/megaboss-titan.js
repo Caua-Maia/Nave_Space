@@ -113,7 +113,7 @@ class MegaBoss {
   }
 
   vitalHitRadius(spot) {
-    return (spot.r || 18) + 5;
+    return (spot.r || 18) + 16;
   }
 
   /** Posição mundial via matriz de rotação 2D (hexRot). */
