@@ -79,7 +79,7 @@ const SurvivalMega = (() => {
 
   function scaleBoss(boss, cycle, wave) {
     const wv = Math.max(1, wave | 0);
-    const waveM = 1.28 + (wv - 1) * 0.05;
+    const waveM = 0.7 + (wv - 1) * 0.03;
     const cycleM = 1 + Math.max(0, cycle) * 0.1;
     const m = waveM * cycleM;
     boss.maxCoreHp = Math.round(boss.maxCoreHp * m);

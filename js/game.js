@@ -1318,7 +1318,7 @@
     if (megaBoss && (megaBoss.profileId === "prisma" || megaBoss.profileId === "orbita")) return;
     bossDroneTimer -= dt;
     if (bossDroneTimer > 0) return;
-    bossDroneTimer = 12;
+    bossDroneTimer = 16;
     bossDrones.push(new BossDrone(-50, rand(100, h - 100), "repair", megaBoss));
     bossDrones.push(new BossDrone(w + 50, rand(100, h - 100), "kamikaze", { x: player.x, y: player.y }));
   }
@@ -2263,7 +2263,7 @@
       return `<button type="button" class="ship-card${on}" data-ship="${ship.id}">
         ${shipMark(ship.id)}
         <strong>${ship.name}</strong>
-        <p>${ship.blurb}</p>
+        <p>${shipBlurb(ship)}</p>
       </button>`;
     }).join("");
   }

@@ -140,7 +140,7 @@ const GameCollide = (() => {
         if (dist2(boss, ship) < (boss.r * 0.8 + ship.r) * (boss.r * 0.8 + ship.r)) c.strike(ship, 20);
       });
     }
-    if (megaBoss && (bossState === "INTRO" || bossState === "FIGHT")) {
+    if (megaBoss && bossState === "FIGHT") {
       bodyShips.forEach((ship) => {
         if (dist2(megaBoss, ship) < (megaBoss.r * 0.85 + ship.r) * (megaBoss.r * 0.85 + ship.r)) c.strike(ship, 22);
       });
@@ -157,7 +157,7 @@ const GameCollide = (() => {
             dr.detonateNow();
             armedTouched = true;
           } else if (dr.kind === "kamikaze") {
-            c.strike(ship, 30);
+            c.strike(ship, KAMIKAZE_BLAST_DMG);
             c.burst(dr.x, dr.y, "#ff3355", 14, 240);
             bossDrones.splice(di, 1);
             AudioFx.explode(2);

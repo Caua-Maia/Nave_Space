@@ -537,7 +537,7 @@ const KAMIKAZE_MAX_LIFE = 10;
 /** Raio da explosão do kamikaze, em unidades do mundo (px do canvas, já com DPR), igual ao anel desenhado. */
 const KAMIKAZE_BLAST_R = 56;
 /** Dano da explosão em área (passa pelo strike/hurt normal: respeita i-frames, escudo e perks). */
-const KAMIKAZE_BLAST_DMG = 28;
+const KAMIKAZE_BLAST_DMG = 24;
 /** Aviso (anel piscando) entre chegar no ponto e explodir, em segundos. */
 const KAMIKAZE_ARM_TIME = 0.7;
 
@@ -611,7 +611,7 @@ class BossDrone {
       this.r = 12;
       this.speed = 170;
       this.color = "#44ff99";
-      this.healPct = 0.28;
+      this.healPct = 0.15;
     } else {
       this.hp = 15;
       this.r = 10;
@@ -1035,7 +1035,7 @@ const SHIP_PERKS = {
     scoreSurvivalPoints: 38,
   },
   dardo: {
-    incomingDmgMul: 2,
+    incomingDmgMul: 1.5,
     scoreFarmMul: 1.1,
     rapidGapScale: 0.82,
   },
@@ -1093,11 +1093,21 @@ function shotAnglesBastiaoMulti(aim) {
   return [aim, aim].concat(verts);
 }
 
+function shipBlurb(spec) {
+  const s = typeof spec === "string" ? shipById(spec) : spec || {};
+  const ms = s.fireRateMs > 0 ? s.fireRateMs : Math.round((s.gap || 0.2) * 1000);
+  const dmg = s.bulletDmg;
+  const shots = s.shots || 1;
+  if (s.id === "dardo") return "Metralhadora frágil. " + ms + " ms, " + dmg + " de dano, projétil +50% vel. T: vértices.";
+  if (s.id === "bastiao") return "Tank. " + shots + " tiros retos, " + ms + " ms, " + dmg + " de dano cada. T: rajada hex (vértices).";
+  const shotWord = shots === 1 ? "tiro reto" : "tiros retos";
+  return "Equilibrada. " + shots + " " + shotWord + ", " + ms + " ms, " + dmg + " de dano. T: rajada + vértices.";
+}
+
 const SHIP_ROSTER = [
   {
     id: "lanca",
     name: "Lança",
-    blurb: "Equilibrada. 1 tiro reto, 200 ms, 10 de dano. T: rajada + vértices.",
     hp: 100,
     speed: 340,
     acc: 1000,
@@ -1113,8 +1123,7 @@ const SHIP_ROSTER = [
   {
     id: "dardo",
     name: "Dardo",
-    blurb: "Metralhadora frágil. 80 ms, 3 de dano, projétil +50% vel. T: vértices.",
-    hp: 50,
+    hp: 60,
     speed: 442,
     acc: 1500,
     r: 10,
@@ -1124,23 +1133,22 @@ const SHIP_ROSTER = [
     spread: 0,
     aimJitterDeg: 2,
     bulletSpeed: 960,
-    bulletDmg: 3,
+    bulletDmg: 4,
     color: "#58d4ff",
   },
   {
     id: "bastiao",
     name: "Bastião",
-    blurb: "Tank. 2 tiros retos, 600 ms, 10 dano cada. T: rajada hex (vértices).",
     hp: 300,
     speed: 272,
     acc: 1500,
     r: 21,
-    fireRateMs: 500,
-    gap: 0.6,
+    fireRateMs: 550,
+    gap: 0.55,
     shots: 2,
     spread: 0,
     bulletSpeed: 400,
-    bulletDmg: 100,
+    bulletDmg: 26,
     color: "#ffb347",
   },
 ];

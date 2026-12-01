@@ -678,7 +678,7 @@ try {
 }
 
 // T16 (revalidação item 3): encostar no kamikaze durante o aviso detona a explosão em área (roda o GameCollide.run real);
-// fora do aviso o contato continua como antes (30 e some).
+// fora do aviso o contato usa o mesmo dano da explosão (KAMIKAZE_BLAST_DMG) e some.
 try {
   const strikeSrc = gameFnSource("strike");
   const resolveSrc = gameFnSource("resolveSpentDrones");
@@ -714,7 +714,7 @@ try {
         const perks = shipPerks("lanca");
         const mul = (perks.hullDmgMul || 1) * (perks.incomingDmgMul || 1);
         return JSON.stringify({ armingBefore, lost: hp0 - player.hp, left: bossDrones.length, rings: blastRings.length,
-          blast: (typeof KAMIKAZE_BLAST_DMG !== "undefined" ? KAMIKAZE_BLAST_DMG : -1) * mul, contact: 30 * mul });
+          blast: (typeof KAMIKAZE_BLAST_DMG !== "undefined" ? KAMIKAZE_BLAST_DMG : -1) * mul, contact: (typeof KAMIKAZE_BLAST_DMG !== "undefined" ? KAMIKAZE_BLAST_DMG : -1) * mul });
       })()`,
       ctx
     );
@@ -2366,6 +2366,331 @@ try {
   else ok("E3-S9: nome inválido no menu e no game over mostra aviso curto, mantém o nome anterior e não envia");
 } catch (err) {
   fail("E3-S9 nome inválido: " + (err.message || String(err)));
+}
+
+
+// E4-B1: nenhuma nave morre de vida cheia com um kamikaze (explosão ou contato em voo)
+try {
+  const problems = [];
+  const strikeSrc = gameFnSource("strike");
+  const resolveSrc = gameFnSource("resolveSpentDrones");
+  const hit = (shipId, kind) => {
+    const ctx = freshGameContext();
+    Object.assign(ctx, { combo: 0, comboTime: 0, shake: 0, remote: null, blastRings: [] });
+    vm.runInContext(readText("js/game/game-collide.js"), ctx, { filename: "js/game/game-collide.js" });
+    return JSON.parse(
+      vm.runInContext(
+        `(() => {
+          const burst = () => {};
+          const rumble = () => {};
+          const comboTimerMax = () => 3;
+          const linkHost = () => false;
+          ${strikeSrc}
+          ${resolveSrc}
+          player = new Player(600, 400, "${shipId}");
+          const hp0 = player.hp;
+          if ("${kind}" === "blast") {
+            strike(player, typeof KAMIKAZE_BLAST_DMG !== "undefined" ? KAMIKAZE_BLAST_DMG : 0);
+          } else {
+            bossDrones = [];
+            const dr = new BossDrone(900, 400, "kamikaze", { x: 300, y: 400 });
+            dr.x = 610; dr.y = 400;
+            bossDrones.push(dr);
+            GameBridge = { k: new Proxy({
+              getBullets: () => [], getRocks: () => [], getEnemies: () => [], getBosses: () => [], getPowers: () => [],
+              getPlayer: () => player, getRemote: () => null, getMegaBoss: () => null, getBossState: () => "FIGHT",
+              getBossDrones: () => bossDrones, getMode: () => "survival", getStageId: () => 1, getBossPhase: () => false,
+              caps: () => ({ rockMax: 10 }), linkHost, strike, burst, resolveSpentDrones,
+            }, { get: (o, k) => (k in o ? o[k] : () => {}) }) };
+            GameCollide.run();
+          }
+          const mul = (shipPerks("${shipId}").incomingDmgMul || 1);
+          return JSON.stringify({ hp0, hp: player.hp, lost: hp0 - player.hp, dead: player.hp <= 0, dmg: KAMIKAZE_BLAST_DMG, mul });
+        })()`,
+        ctx
+      )
+    );
+  };
+  for (const id of ["lanca", "dardo", "bastiao"]) {
+    for (const kind of ["blast", "contact"]) {
+      const r = hit(id, kind);
+      if (r.dead) problems.push(id + " " + kind + " morreu de vida cheia (HP " + r.hp0 + "→" + r.hp + ")");
+      if (!(r.lost > 0)) problems.push(id + " " + kind + " não levou dano");
+    }
+  }
+  const dardo = hit("dardo", "blast");
+  if (dardo.hp0 !== 60) problems.push("Dardo deveria ter 60 HP (tem " + dardo.hp0 + ")");
+  if (Math.abs(dardo.lost - 36) > 1e-6) problems.push("Dardo na explosão deveria perder 36 HP, perdeu " + dardo.lost);
+  const dardoC = hit("dardo", "contact");
+  if (Math.abs(dardoC.lost - 36) > 1e-6) problems.push("Dardo no contato deveria perder 36 HP (mesmo dano da explosão), perdeu " + dardoC.lost);
+  if (problems.length) problems.forEach((m) => fail("E4-B1 kamikaze vida cheia: " + m));
+  else ok("E4-B1: Lança, Dardo e Bastião sobrevivem a um kamikaze de vida cheia (explosão e contato); Dardo 60→24");
+} catch (err) {
+  fail("E4-B1 kamikaze vida cheia: " + (err.message || String(err)));
+}
+
+// E4-B2: cards das naves derivados dos stats (Bastião 550 ms / 26; Dardo 60 HP, ×1,5, 4 de dano)
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  if (vm.runInContext("typeof shipBlurb", ctx) !== "function") problems.push("shipBlurb não existe (card ainda é texto fixo)");
+  const roster = JSON.parse(
+    vm.runInContext(
+      `JSON.stringify(SHIP_ROSTER.map((s) => ({
+        id: s.id, fireRateMs: s.fireRateMs, bulletDmg: s.bulletDmg, shots: s.shots, gap: s.gap, hp: s.hp,
+        blurb: typeof shipBlurb === "function" ? shipBlurb(s) : s.blurb,
+      })))`,
+      ctx
+    )
+  );
+  for (const s of roster) {
+    const text = String(s.blurb || "");
+    if (!text.includes(String(s.fireRateMs))) problems.push(s.id + ": card não mostra fireRateMs " + s.fireRateMs + " (" + text + ")");
+    if (!text.includes(String(s.bulletDmg))) problems.push(s.id + ": card não mostra bulletDmg " + s.bulletDmg + " (" + text + ")");
+  }
+  const b = roster.find((s) => s.id === "bastiao");
+  if (!b || b.fireRateMs !== 550 || b.bulletDmg !== 26 || Math.abs(b.gap - 0.55) > 1e-9) {
+    problems.push("Bastião stats deveriam ser 550 ms / 26 / gap 0,55: " + JSON.stringify(b));
+  }
+  if (b && /600 ms|, 10 dano/.test(String(b.blurb))) problems.push("card do Bastião ainda tem os números velhos: " + b.blurb);
+  const derived = vm.runInContext(
+    `(() => {
+      if (typeof shipBlurb !== "function") return null;
+      const s = Object.assign({}, shipById("bastiao"), { fireRateMs: 999, bulletDmg: 7 });
+      return shipBlurb(s);
+    })()`,
+    ctx
+  );
+  if (derived == null) problems.push("shipBlurb não deriva o texto dos stats");
+  else if (!String(derived).includes("999") || !String(derived).includes("7")) problems.push("shipBlurb não deriva dos stats: " + derived);
+  const paint = readText("js/game.js");
+  if (!/shipBlurb\s*\(\s*ship\s*\)/.test(paint)) problems.push("paintShips não usa shipBlurb(ship) no card");
+  const d = roster.find((s) => s.id === "dardo");
+  if (!d || d.hp !== 60 || d.bulletDmg !== 4) problems.push("Dardo stats deveriam ser 60 HP / 4 de dano: " + JSON.stringify(d));
+  const mul = vm.runInContext("shipPerks('dardo').incomingDmgMul", ctx);
+  if (mul !== 1.5) problems.push("Dardo incomingDmgMul deveria ser 1,5 (é " + mul + ")");
+  if (problems.length) problems.forEach((m) => fail("E4-B2 cards/naves: " + m));
+  else ok("E4-B2: cards derivados dos stats; Bastião 550 ms / 26; Dardo 60 HP, ×1,5, 4 de dano");
+} catch (err) {
+  fail("E4-B2 cards/naves: " + (err.message || String(err)));
+}
+
+// E4-B3: o corpo do mega só dá dano no estado FIGHT (nada na INTRO)
+try {
+  const problems = [];
+  const strikeSrc = gameFnSource("strike");
+  const resolveSrc = gameFnSource("resolveSpentDrones");
+  const touch = (state) => {
+    const ctx = freshGameContext();
+    Object.assign(ctx, { combo: 0, comboTime: 0, shake: 0, remote: null, blastRings: [] });
+    vm.runInContext(readText("js/game/game-collide.js"), ctx, { filename: "js/game/game-collide.js" });
+    return JSON.parse(
+      vm.runInContext(
+        `(() => {
+          const burst = () => {};
+          const rumble = () => {};
+          const comboTimerMax = () => 3;
+          const linkHost = () => false;
+          ${strikeSrc}
+          ${resolveSrc}
+          player = new Player(640, 360, "lanca");
+          const mega = { x: 640, y: 360, r: 80 };
+          GameBridge = { k: new Proxy({
+            getBullets: () => [], getRocks: () => [], getEnemies: () => [], getBosses: () => [], getPowers: () => [],
+            getPlayer: () => player, getRemote: () => null, getMegaBoss: () => mega, getBossState: () => "${state}",
+            getBossDrones: () => [], getMode: () => "survival", getStageId: () => 1, getBossPhase: () => false,
+            caps: () => ({ rockMax: 10 }), linkHost, strike, burst, resolveSpentDrones,
+          }, { get: (o, k) => (k in o ? o[k] : () => {}) }) };
+          const hp0 = player.hp;
+          GameCollide.run();
+          return JSON.stringify({ hp0, hp: player.hp, lost: hp0 - player.hp });
+        })()`,
+        ctx
+      )
+    );
+  };
+  const intro = touch("INTRO");
+  const fight = touch("FIGHT");
+  const outro = touch("OUTRO");
+  if (intro.lost !== 0) problems.push("INTRO não deveria dar dano de corpo (perdeu " + intro.lost + ")");
+  if (!(fight.lost > 0)) problems.push("FIGHT deveria dar dano de corpo (perdeu " + fight.lost + ")");
+  if (outro.lost !== 0) problems.push("OUTRO não deveria dar dano de corpo (perdeu " + outro.lost + ")");
+  if (problems.length) problems.forEach((m) => fail("E4-B3 corpo do mega: " + m));
+  else ok("E4-B3: corpo do mega só dá dano no FIGHT (INTRO e OUTRO sem dano)");
+} catch (err) {
+  fail("E4-B3 corpo do mega: " + (err.message || String(err)));
+}
+
+// E4-B4: radiação da Órbita arma em 1,5 s, sobe em 0,5 s, DPS 14+5·F
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const r = JSON.parse(
+    vm.runInContext(
+      `(() => {
+        const W = 1280, H = 720, dt = 1 / 60;
+        const o = new OrbitaMega(W / 2, H * 0.48, { survivalMode: true });
+        o.initArena(W, H);
+        o.x = W / 2; o.y = H * 0.48;
+        const ship = () => ({ x: o.x, y: o.y, r: 14, hp: 100, iframes: 0 });
+        const a = ship();
+        o.fightT = 0;
+        o.applyHazards(dt, W, H, a, null);
+        const beforeArm = a.hp;
+        const b = ship();
+        o.fightT = 1.49;
+        o.applyHazards(dt, W, H, b, null);
+        const at149 = b.hp;
+        const c = ship();
+        o.fightT = 1.5;
+        o.applyHazards(dt, W, H, c, null);
+        const firstTick = 100 - c.hp;
+        const d = ship();
+        o.fightT = 1.5;
+        d._orbRadT = 0.5;
+        o.applyHazards(dt, W, H, d, null);
+        const fullTick = 100 - d.hp;
+        const dpsF1 = o.radiationDps({ x: o.x, y: o.y, r: 14 }, 0);
+        return JSON.stringify({ beforeArm, at149, firstTick, fullTick, dpsF1, fightT: o.fightT });
+      })()`,
+      ctx
+    )
+  );
+  if (r.beforeArm !== 100) problems.push("radiação com fightT=0 deveria estar desarmada (HP " + r.beforeArm + ")");
+  if (r.at149 !== 100) problems.push("radiação com fightT=1,49 s ainda deveria estar desarmada (HP " + r.at149 + ")");
+  if (!(r.firstTick > 0 && r.firstTick < r.fullTick - 1e-9)) {
+    problems.push("depois de 1,5 s a rampa de 0,5 s deveria começar abaixo do DPS cheio (1º tique " + r.firstTick + ", cheio " + r.fullTick + ")");
+  }
+  if (Math.abs(r.dpsF1 - 24.7) > 0.05) problems.push("DPS no centro em F1 deveria ser 14+5 * 1,3 = 24,7 (veio " + r.dpsF1 + ")");
+  if (problems.length) problems.forEach((m) => fail("E4-B4 radiação Órbita: " + m));
+  else ok("E4-B4: radiação da Órbita arma em 1,5 s, sobe em 0,5 s e usa 14+5·F (24,7 HP/s no centro em F1)");
+} catch (err) {
+  fail("E4-B4 radiação Órbita: " + (err.message || String(err)));
+}
+
+// E4-B5: escala de HP dos megas 0,70+0,03·(w−1) e reparo do Titan 15 % / 16 s
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const r = JSON.parse(
+    vm.runInContext(
+      `(() => {
+        SurvivalMega.startEncounter();
+        const t = SurvivalMega.createInstance("titan", 640, 200, 0, 1280, 720, 12);
+        const heal = new BossDrone(0, 0, "repair", t);
+        return JSON.stringify({ core: t.maxCoreHp, healPct: heal.healPct });
+      })()`,
+      ctx
+    )
+  );
+  if (r.core !== 577) problems.push("Titan w12 deveria ter núcleo 577 (veio " + r.core + ")");
+  if (r.healPct !== 0.15) problems.push("reparo do Titan deveria curar 15 % (healPct=" + r.healPct + ")");
+  const src = readText("js/game.js");
+  if (!/bossDroneTimer\s*=\s*16\s*;/.test(src)) problems.push("intervalo dos drones de reparo deveria ser 16 s");
+  if (/bossDroneTimer\s*=\s*12\s*;/.test(src)) problems.push("bossDroneTimer = 12 ainda está no game.js");
+  if (problems.length) problems.forEach((m) => fail("E4-B5 HP/reparo: " + m));
+  else ok("E4-B5: Titan w12 com núcleo 577 (escala 0,70+0,03·(w−1)); reparo 15 % a cada 16 s");
+} catch (err) {
+  fail("E4-B5 HP/reparo: " + (err.message || String(err)));
+}
+
+// E4-B6: Órbita — leque 3/4/5, recarga 2,6/2,2 s, nós com 90 HP
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const r = JSON.parse(
+    vm.runInContext(
+      `(() => {
+        const W = 1280, H = 720;
+        const o = new OrbitaMega(W / 2, H * 0.48, { survivalMode: true });
+        o.initArena(W, H);
+        const nodeHp = o.weakSpots.map((s) => [s.hp, s.maxHp]);
+        const counts = {};
+        const spawned = [];
+        const orig = spawnPooledBullet;
+        spawnPooledBullet = function (bullets, x, y, a, spd, friendly, color, dmg) {
+          spawned.push(1);
+          return orig(bullets, x, y, a, spd, friendly, color, dmg);
+        };
+        const fan = (ph, follow) => {
+          spawned.length = 0;
+          o.survivalPhase = ph;
+          o.fireNodePattern(o.weakSpots[0], [], { x: o.x, y: o.y + 200, vx: 0, vy: 0 }, follow);
+          return spawned.length;
+        };
+        counts.f1 = fan(1, false);
+        counts.f2 = fan(2, false);
+        counts.f3 = fan(3, false);
+        counts.follow = fan(2, true);
+        spawnPooledBullet = orig;
+        return JSON.stringify({ nodeHp, counts, nodeN: o.weakSpots.length });
+      })()`,
+      ctx
+    )
+  );
+  if (!r.nodeHp.every((p) => p[0] === 90 && p[1] === 90) || r.nodeN !== 8) {
+    problems.push("nós deveriam ter 90 HP (8 nós): " + JSON.stringify(r.nodeHp));
+  }
+  if (r.counts.f1 !== 3 || r.counts.f2 !== 4 || r.counts.f3 !== 5 || r.counts.follow !== 3) {
+    problems.push("leque F1/F2/F3/follow deveria ser 3/4/5/3: " + JSON.stringify(r.counts));
+  }
+  const src = readText("js/megaboss/megaboss-orbita.js");
+  if (!/survivalPhase\s*>=\s*3\s*\?\s*2\.2\s*:\s*2\.6/.test(src)) problems.push("recarga dos nós deveria ser 2,6 / 2,2 s");
+  if (!/Math\.random\(\)\s*<\s*0\.3/.test(src)) problems.push("repique deveria ser 30 %");
+  if (problems.length) problems.forEach((m) => fail("E4-B6 Órbita densidade: " + m));
+  else ok("E4-B6: Órbita com leque 3/4/5, recarga 2,6/2,2 s, repique 30 % e nós de 90 HP");
+} catch (err) {
+  fail("E4-B6 Órbita densidade: " + (err.message || String(err)));
+}
+
+// E4-B7: fase final ativa no Prisma (anel 12+3) e na Órbita (salvo central sem nós)
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const r = JSON.parse(
+    vm.runInContext(
+      `(() => {
+        const W = 1280, H = 720, dt = 1 / 60;
+        const openFinal = (boss) => {
+          SurvivalMega.startEncounter();
+          boss.survivalMode = true;
+          for (let ph = 1; ph <= 3; ph++) {
+            const spots = boss.weakSpots || boss.subCores || [];
+            for (const s of spots) { s.alive = false; s.hp = 0; }
+            SurvivalMega.onAllVitalsDown(boss);
+            for (let i = 0; i < (SurvivalMega.VULN_SEC + 0.05) * 60; i++) SurvivalMega.tickPhase(dt, boss);
+          }
+        };
+        const prisma = SurvivalMega.createInstance("prisma", W / 2, H * 0.3, 0, W, H, 24);
+        openFinal(prisma);
+        if (typeof prisma.onFightStart === "function") prisma.onFightStart();
+        prisma.currentPattern = "IDLE";
+        prisma.patternTimer = 0;
+        const pBullets = [];
+        prisma.updateFight(dt, W, H, { x: W / 2, y: H * 0.8, vx: 0, vy: 0 }, pBullets, null);
+        const orb = SurvivalMega.createInstance("orbita", W / 2, H * 0.48, 0, W, H, 36);
+        openFinal(orb);
+        for (const s of orb.weakSpots) { s.alive = false; s.hp = 0; }
+        orb.salvoTimer = 0;
+        const oBullets = [];
+        orb.updateFight(dt, W, H, { x: W / 2, y: H * 0.8, vx: 0, vy: 0 }, oBullets, null);
+        return JSON.stringify({
+          final: SurvivalMega.isFinalOpen(),
+          prismaN: pBullets.length,
+          orbN: oBullets.length,
+          prismaTimer: prisma.patternTimer,
+        });
+      })()`,
+      ctx
+    )
+  );
+  if (!r.final) problems.push("isFinalOpen deveria ser verdadeiro no teste");
+  if (r.prismaN !== 15) problems.push("Prisma na fase final deveria disparar 12+3=15 balas (veio " + r.prismaN + ")");
+  if (r.orbN !== 21) problems.push("Órbita na fase final deveria disparar o salvo central (21 balas; veio " + r.orbN + ")");
+  if (problems.length) problems.forEach((m) => fail("E4-B7 fase final: " + m));
+  else ok("E4-B7: fase final do Prisma dispara anel 12+3 e a da Órbita mantém o salvo central sem nós");
+} catch (err) {
+  fail("E4-B7 fase final: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)

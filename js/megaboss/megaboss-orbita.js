@@ -36,8 +36,8 @@ class OrbitaMega {
         offsetX: 0,
         offsetY: 0,
         r: 19,
-        hp: 155,
-        maxHp: 155,
+        hp: 90,
+        maxHp: 90,
         alive: true,
         shootTimer: 0.9 + i * 0.12,
         telegraph: 0,
@@ -130,7 +130,7 @@ class OrbitaMega {
     const ph = this.survivalPhase || 1;
     const touch =
       typeof document !== "undefined" && document.body && document.body.classList.contains("touch-play");
-    let dps = 22 + ph * 6;
+    let dps = 14 + ph * 5;
     if (touch) dps *= 0.82;
     const R = Math.max(this.ringRadius, 80);
     const depth = 1 - Math.min(1, dist / (R * 0.92));
@@ -172,6 +172,7 @@ class OrbitaMega {
     this.t += dt;
     this.pulseAngle += dt * 2.2;
     this.ringSpin += dt * (0.12 + this.survivalPhase * 0.05);
+    this.fightT = (this.fightT || 0) + dt;
     this.x = w * 0.5;
     this.y = h * 0.48;
     this.syncShieldFromWeakSpots();
@@ -181,8 +182,9 @@ class OrbitaMega {
     const alive = this.aliveSectors();
 
     this.salvoTimer -= dt;
-    if (this.salvoTimer <= 0 && alive > 0) {
-      this.salvoTimer = (5.8 + Math.random() * 1.4) / pace;
+    const fin = this.survivalMode && typeof SurvivalMega !== "undefined" && SurvivalMega.isFinalOpen();
+    if (this.salvoTimer <= 0 && (alive > 0 || fin)) {
+      this.salvoTimer = (fin ? 3.2 : 5.8 + Math.random() * 1.4) / pace;
       this.fireCenterSalvo(bullets, player);
     }
     this.spiralTimer -= dt;
@@ -203,7 +205,7 @@ class OrbitaMega {
         spot.telegraph -= dt;
         if (spot.telegraph <= 0) {
           this.fireNodePattern(spot, bullets, player, false);
-          if (this.survivalPhase >= 2 && Math.random() < 0.45) {
+          if (this.survivalPhase >= 2 && Math.random() < 0.3) {
             spot.burstLeft = 0.35 / pace;
           }
         }
@@ -211,7 +213,7 @@ class OrbitaMega {
       }
       if (spot.shootTimer <= 0) {
         spot.telegraph = 0.72 * tele;
-        const base = this.survivalPhase >= 3 ? 1.35 : 1.85;
+        const base = this.survivalPhase >= 3 ? 2.2 : 2.6;
         spot.shootTimer = (base + Math.random() * 0.7) / pace;
       }
     }
@@ -257,7 +259,7 @@ class OrbitaMega {
     const pos = this.getWeakSpotWorldPos(spot);
     const pace = this._pace || 1;
     const ph = this.survivalPhase || 1;
-    const n = isFollowUp ? 3 : ph >= 3 ? 7 : ph >= 2 ? 5 : 4;
+    const n = isFollowUp ? 3 : ph >= 3 ? 5 : ph >= 2 ? 4 : 3;
     const spread = ph >= 3 ? 0.32 : 0.22;
     const speed = (isFollowUp ? 240 : 215) * pace;
     const aim = bossLeadAngle(pos.x, pos.y, player, speed, isFollowUp ? 0.95 : 1.1);
@@ -270,6 +272,7 @@ class OrbitaMega {
 
   applyHazards(dt, w, h, player, remote) {
     if (!this.alive) return;
+    if ((this.fightT || 0) < 1.5) return;
     const ships = remote ? [player, remote] : [player];
     for (const ship of ships) {
       if (!ship || ship.hp <= 0) continue;
@@ -287,8 +290,9 @@ class OrbitaMega {
       }
 
       if (this.isInsideRadiation(ship.x, ship.y, sr)) {
-        megaBeamDamage(ship, this.radiationDps(ship, dist) * dt);
-      }
+        ship._orbRadT = (ship._orbRadT || 0) + dt;
+        megaBeamDamage(ship, this.radiationDps(ship, dist) * Math.min(1, ship._orbRadT / 0.5) * dt);
+      } else ship._orbRadT = 0;
     }
   }
 

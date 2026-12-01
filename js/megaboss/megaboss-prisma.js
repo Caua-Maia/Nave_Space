@@ -177,6 +177,14 @@ class PrismaMega {
     if (this.currentPattern === "IDLE") {
       if (this.patternTimer <= 0) {
         if (!this.aliveCannons().length) {
+          if (this.survivalMode && typeof SurvivalMega !== "undefined" && SurvivalMega.isFinalOpen()) {
+            const spd = 230 * pace;
+            const base = player ? bossLeadAngle(this.x, this.y, player, spd, 1) : 0;
+            for (let i = 0; i < 12; i++) spawnPooledBullet(bullets, this.x, this.y, base + (i / 12) * TAU, spd, false, "#4de8ff", 12);
+            for (let k = -1; k <= 1; k++) spawnPooledBullet(bullets, this.x, this.y, base + k * 0.16, spd * 1.15, false, "#ffb347", 12);
+            this.patternTimer = 1.8 / pace;
+            return;
+          }
           this.patternTimer = 0.35;
           return;
         }
