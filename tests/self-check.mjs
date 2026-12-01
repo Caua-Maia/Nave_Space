@@ -1324,6 +1324,42 @@ try {
   fail("E2-T6 clearSession: " + (err.message || String(err)));
 }
 
+// E2-T7: os módulos dos modos ficam isolados em js/modes/ (fora do index.html, do precache e da linha de base) e carregam sozinhos no vm
+try {
+  const problems = [];
+  const moved = { "js/story.js": "js/modes/story/story.js", "js/net.js": "js/modes/online/net.js", "js/game/game-link.js": "js/modes/online/game-link.js" };
+  const srcs = [...indexHtml.matchAll(/<script\s+[^>]*src="([^"]+)"/g)].map((x) => stripQuery(x[1]));
+  const sw = swFiles(swSrc);
+  const base = JSON.parse(readText("tests/asset-versions.json")).files;
+  for (const [oldPath, newPath] of Object.entries(moved)) {
+    if (!existsSync(join(root, newPath))) problems.push(newPath + " não existe");
+    if (existsSync(join(root, oldPath))) problems.push(oldPath + " ainda existe fora de js/modes/");
+    for (const p of [oldPath, newPath]) {
+      if (srcs.includes(p)) problems.push(p + " ainda carregado no index.html");
+      if (sw.includes(p)) problems.push(p + " ainda no precache do sw.js");
+      if (base[p]) problems.push(p + " ainda em tests/asset-versions.json");
+    }
+  }
+  if (srcs.some((p) => p.startsWith("js/modes/")) || sw.some((p) => p.startsWith("js/modes/"))) problems.push("algo de js/modes/ carregado ou cacheado");
+  if (!problems.length) {
+    const g = bootGame();
+    const leaked = g.k("[typeof Story, typeof Net, typeof GameLink].join()");
+    if (leaked !== "undefined,undefined,undefined") problems.push("boot real ainda define Story/Net/GameLink: " + leaked);
+    const iso = makeContext();
+    iso.window = iso;
+    vm.runInContext(readText("js/modes/story/story.js"), iso, { filename: "story.js" });
+    vm.runInContext("const Cloud = { url: () => '', key: () => '' }; const GameBridge = { k: {} }; const GameUi = {};", iso);
+    vm.runInContext(readText("js/modes/online/net.js"), iso, { filename: "net.js" });
+    vm.runInContext(readText("js/modes/online/game-link.js"), iso, { filename: "game-link.js" });
+    const kinds = vm.runInContext("[typeof Story, Story.stages.length, typeof Net, typeof GameLink].join()", iso);
+    if (kinds !== "object,8,object,object") problems.push("módulos isolados não carregam: " + kinds);
+  }
+  if (problems.length) problems.forEach((m) => fail("E2-T7 módulos: " + m));
+  else ok("E2-T7: story/net/game-link isolados em js/modes/ (fora do index, do sw e da base) e carregam sozinhos no vm");
+} catch (err) {
+  fail("E2-T7 módulos: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));

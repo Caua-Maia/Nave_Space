@@ -55,14 +55,6 @@
       "v": 40,
       "sha256": "a33121745b608cbe6e9dbab4e35a8a113992891cb3a79d8fca216421739b1cb0"
     },
-    "js/story.js": {
-      "v": 39,
-      "sha256": "a6f52965a51222c709a70d821f737b45cca1eef490e6392372f876365fce3de9"
-    },
-    "js/net.js": {
-      "v": 39,
-      "sha256": "075b2171e834f3737459d1510dc7dbdea292f6589ee42d01291ac135579cb72e"
-    },
     "js/megaboss/megaboss-titan.js": {
       "v": 49,
       "sha256": "51b7c2bc91e422760bc6c0488d97d765462f652cdccdf8385eeea05b79cbdcfd"
@@ -102,10 +94,6 @@
     "js/game/game-spawn.js": {
       "v": 1,
       "sha256": "d28eb7e47cfcf45d8588f1c2a8106a337f6e5b557ca5efc8dee68a2fa2d03f03"
-    },
-    "js/game/game-link.js": {
-      "v": 1,
-      "sha256": "43ba1d9e6b6c033efaf83288976c6c1fa56dd85285a072014f755e678a602d09"
     },
     "js/game.js": {
       "v": 77,
