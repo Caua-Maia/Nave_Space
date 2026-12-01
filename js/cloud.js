@@ -249,8 +249,13 @@ const Cloud = (() => {
       });
   }
 
+  /** Modo online (coop) ligado em js/features.js? Sem a flag, nada de Realtime/WebSocket. */
+  function onlineEnabled() {
+    return typeof Features !== "undefined" && Features.on("online");
+  }
+
   function probeRealtime() {
-    if (KEY.indexOf("PENDING") === 0) {
+    if (!onlineEnabled() || KEY.indexOf("PENDING") === 0) {
       coopOnline = false;
       return Promise.resolve(false);
     }
@@ -300,6 +305,12 @@ const Cloud = (() => {
 
   function watchCoop(onChange) {
     coopListener = typeof onChange === "function" ? onChange : null;
+    if (!onlineEnabled()) {
+      clearInterval(coopProbeInterval);
+      coopProbeInterval = 0;
+      coopOnline = false;
+      return;
+    }
     const run = () =>
       probeRealtime().then((ok) => {
         if (coopListener) coopListener(ok);

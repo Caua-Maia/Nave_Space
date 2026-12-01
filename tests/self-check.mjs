@@ -1167,6 +1167,71 @@ try {
   fail("E2-T2 boot sem os modos: " + (err.message || String(err)));
 }
 
+/** Cloud num vm com rede falsa: conta WebSocket e intervals, registra URLs de fetch (que nunca resolvem). */
+function cloudContext() {
+  const ctx = featuresContext();
+  const log = { ws: 0, intervals: [], fetches: [] };
+  ctx.WebSocket = function () {
+    log.ws += 1;
+    this.close = () => {};
+  };
+  ctx.setInterval = (fn, ms) => {
+    log.intervals.push(ms);
+    return log.intervals.length;
+  };
+  ctx.clearInterval = () => {};
+  ctx.setTimeout = () => 0;
+  ctx.clearTimeout = () => {};
+  ctx.fetch = (url) => {
+    log.fetches.push(String(url));
+    return new Promise(() => {});
+  };
+  for (const f of ["js/save.js", "js/integrity.js", "js/cloud.js"]) vm.runInContext(readText(f), ctx, { filename: f });
+  return { ctx, log };
+}
+
+// E2-T3 (D4): com online desligado, Cloud.watchCoop não abre WebSocket nem agenda o probe de 45 s
+try {
+  const { ctx, log } = cloudContext();
+  const r = JSON.parse(
+    vm.runInContext(
+      `(() => { let calls = 0; Cloud.watchCoop(() => calls++); Cloud.probeRealtime();
+        return JSON.stringify({ online: Features.on("online"), ready: Cloud.coopReady(), calls }); })()`,
+      ctx
+    )
+  );
+  const problems = [];
+  if (r.online !== false) problems.push("flag online continua ligada");
+  if (log.ws) problems.push(log.ws + " WebSocket(s) aberto(s)");
+  if (log.intervals.includes(45000)) problems.push("probe de 45 s agendado");
+  if (r.ready !== false) problems.push("coopReady deveria ser false (é " + r.ready + ")");
+  if (problems.length) problems.forEach((m) => fail("E2-T3 D4: " + m));
+  else ok("E2-T3 (D4): online desligado → watchCoop/probeRealtime sem WebSocket e sem probe de 45 s");
+} catch (err) {
+  fail("E2-T3 D4: " + (err.message || String(err)));
+}
+
+// E2-T4: boot real (index.html + features.js): nada do online sobra no DOM e nenhum WebSocket é aberto
+try {
+  const g = bootGame();
+  const steps = survivalFlow(g);
+  const problems = [];
+  if (g.log.ws) problems.push(g.log.ws + " WebSocket(s) no boot/partida");
+  if (g.log.intervals.includes(45000)) problems.push("probe de 45 s agendado");
+  const online = featureElements(indexHtml).filter((n) => n.feature === "online");
+  const need = ["btn-link", "view-link", "view-link-lobby", "opt-coop"];
+  const tagged = new Set(online.flatMap((n) => n.ids));
+  const untagged = need.filter((id) => !tagged.has(id));
+  if (untagged.length) problems.push("sem data-feature=\"online\": " + untagged.join(", "));
+  const still = need.filter((id) => g.has(id));
+  if (still.length) problems.push("continuam no DOM após o boot: " + still.join(", "));
+  if (g.k('k.linkHost() || k.linkGuest()')) problems.push("linkHost/linkGuest ligados");
+  if (problems.length) problems.forEach((m) => fail("E2-T4 online: " + m));
+  else ok("E2-T4: boot + Sobrevivência (" + steps.length + " passos) sem WebSocket; botão, salas e opção do coop fora do DOM");
+} catch (err) {
+  fail("E2-T4 online: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));

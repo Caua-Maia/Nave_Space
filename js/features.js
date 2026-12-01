@@ -6,7 +6,7 @@
  * primeiro paint e é removido do DOM no boot (Features.prune), então não sobra caminho
  * para o modo. Para religar: true aqui e as tags <script> dos módulos em js/modes/.
  */
-window.__FEATURES__ = Object.freeze({ story: true, online: true });
+window.__FEATURES__ = Object.freeze({ story: true, online: false });
 
 const Features = (() => {
   function on(k) {

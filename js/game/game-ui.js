@@ -73,11 +73,12 @@ const GameUi = (() => {
   function syncCoopButton() {
     const e = els();
     if (!e.btnLink) return;
-    const show = api.data().options.showCoop === true;
+    const online = typeof Features !== "undefined" && Features.on("online");
+    const show = online && api.data().options.showCoop === true;
     e.btnLink.classList.toggle("hidden", !show);
     if (!show) return;
     const label = document.getElementById("btn-link-label");
-    const online = typeof Cloud !== "undefined" ? Cloud.coopReady() : false;
+    const ready = typeof Cloud !== "undefined" ? Cloud.coopReady() : false;
     const checking = typeof Cloud !== "undefined" && Cloud.coopReady() === null;
     if (checking) {
       e.btnLink.disabled = true;
@@ -85,7 +86,7 @@ const GameUi = (() => {
       if (label) label.textContent = "DOIS PILOTOS";
       return;
     }
-    if (!online) {
+    if (!ready) {
       e.btnLink.disabled = true;
       e.btnLink.classList.add("coop-locked");
       if (label) label.textContent = "SERVIDOR INDISPONÍVEL";

@@ -1,6 +1,11 @@
 (function () {
   "use strict";
   const Game = (() => {
+  /** Flag de modo (js/features.js). Sem o arquivo, tudo desligado. */
+  function featureOn(k) {
+    return typeof Features !== "undefined" && Features.on(k);
+  }
+
   function devLabUnlocked() {
     return typeof DevAccess !== "undefined" && DevAccess.isUnlocked();
   }
@@ -451,11 +456,11 @@
   }
 
   function linkHost() {
-    return mode === "link" && typeof Net !== "undefined" && Net.role() === "host";
+    return featureOn("online") && mode === "link" && typeof Net !== "undefined" && Net.role() === "host";
   }
 
   function linkGuest() {
-    return mode === "link" && typeof Net !== "undefined" && Net.role() !== "host";
+    return featureOn("online") && mode === "link" && typeof Net !== "undefined" && Net.role() !== "host";
   }
 
   function likeSurvival() {
@@ -2509,6 +2514,7 @@
   function init() {
     canvas = document.getElementById("game");
     ctx = canvas.getContext("2d");
+    if (typeof Features !== "undefined") Features.prune(document);
     els = GameUi.collectElements();
     GameUi.install({
       getEls: () => els,
@@ -2557,11 +2563,11 @@
         },
       });
     }
-    if (typeof Net !== "undefined") Net.on(onNet);
+    if (featureOn("online") && typeof Net !== "undefined") Net.on(onNet);
     refreshTitle();
     purgeSurvivalSession();
     if (typeof Cloud !== "undefined") {
-      if (typeof Net !== "undefined") Cloud.watchCoop(() => syncCoopButton());
+      if (featureOn("online") && typeof Net !== "undefined") Cloud.watchCoop(() => syncCoopButton());
       Cloud.pull().then(() => refreshTitle());
     }
     syncCoopButton();
