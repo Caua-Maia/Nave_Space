@@ -11,14 +11,7 @@
 
 ## Supabase (SQL e referência)
 
-Rodar no **SQL Editor** do Supabase, na ordem indicada em [guias/PILOT-ID-ETAPAS.md](guias/PILOT-ID-ETAPAS.md):
-
-1. `supabase/supabase-pilot-id.sql`
-2. `supabase/supabase-pilot-id-rls-step3.sql`
-3. `supabase/supabase-pilot-id-guard-step4.sql`
-4. (opcional, integridade Fase 1) `supabase/supabase-score-integrity-fase1.sql`
-
-`supabase/edge-function-score-integrity.ts` é **só referência** para Edge Function futura — não faz parte do jogo no browser.
+Desde a Etapa 3 os SQL antigos ficam em `supabase/_obsoleto/` e **não devem ser rodados** (ver [supabase/_obsoleto/LEIA-ME.md](supabase/_obsoleto/LEIA-ME.md)). O contrato atual do ranking está em [supabase/LEIA-ME.md](supabase/LEIA-ME.md); a migration do servidor é mantida pelo QA, fora deste repositório.
 
 ## Roadmap (notas de evolução)
 

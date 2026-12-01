@@ -66,5 +66,5 @@ WASD move, mouse mira, clique ou Espaço atira, Esc pausa, Enter inicia.
 ### Ranking e nuvem
 
 - Local: `space-survivor-save-v3` · Global: Supabase (`js/cloud.js`)
-- Migração SQL (ordem): `docs/supabase/supabase-pilot-id.sql` → `supabase-pilot-id-rls-step3.sql` → `supabase-pilot-id-guard-step4.sql`
+- Ranking global por sessão anônima + RPCs (`start_run`/`submit_score`/`get_leaderboard`): ver [docs/supabase/LEIA-ME.md](docs/supabase/LEIA-ME.md). Os SQL antigos estão em `docs/supabase/_obsoleto/` (não rodar)
 - Detalhes: [docs/guias/PILOT-ID-ETAPAS.md](docs/guias/PILOT-ID-ETAPAS.md)

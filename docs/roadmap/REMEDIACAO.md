@@ -21,7 +21,7 @@ Ordem pensada para **menor risco primeiro**. Cada etapa fecha checklist antes da
 - [x] `tests/self-check.mjs` (Node) — hash de integridade + caps de score
 - [x] CI Pages roda self-check antes do deploy
 - [x] Remover `window.Game` (só `SpaceSurvivor.start`)
-- [x] `FASE1-seguranca.md`: texto coerente com boot atual
+- [x] `_obsoleto/FASE1-seguranca.md`: texto coerente com boot atual
 
 **Teste:** `node tests/self-check.mjs` → saída `ok`; abrir jogo local sem erros 404 no dev.
 
@@ -59,11 +59,11 @@ Scripts **antes** de `game.js`: `game-bridge.js` → `game-ui` → `game-hud` �
 
 **Competitivo (opcional):**
 
-1. Deploy `docs/supabase/edge-function-score-integrity.ts`
+1. Deploy `docs/supabase/_obsoleto/edge-function-score-integrity.ts`
 2. RLS: insert em `scores` só via function
 3. Salt só no servidor
 
-Ver [FASE1-seguranca.md](FASE1-seguranca.md) limitações.
+Ver [_obsoleto/FASE1-seguranca.md](_obsoleto/FASE1-seguranca.md) limitações.
 
 ---
 

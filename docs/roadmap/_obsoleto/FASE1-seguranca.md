@@ -1,3 +1,5 @@
+> **NÃO RODAR.** Arquivo obsoleto desde a Etapa 3 (ranking seguro). O cliente não usa mais SALT, `integrity.js` nem insert direto em `scores`; o ranking passa por `start_run`/`submit_score`/`get_leaderboard` com sessão anônima. A migration da E3 é mantida pelo QA, fora deste repositório.
+
 # FASE 1 — Blindagem e ranking (Nave_Space)
 
 ## O que mudou no cliente

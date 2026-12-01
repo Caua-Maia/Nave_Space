@@ -24,7 +24,7 @@ revoke all on schema private from public, anon, authenticated;
 revoke all on private.score_integrity from public, anon, authenticated;
 
 insert into private.score_integrity (id, salt)
-values (1, 'NaveSpace-score-v1-8f3c2a1e9b4d7c6f')
+values (1, '<SALT REMOVIDO NA E3 — NÃO RODAR>')
 on conflict (id) do update set salt = excluded.salt;
 
 alter table public.scores

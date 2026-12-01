@@ -51,10 +51,6 @@
       "v": 2,
       "sha256": "f8c57338c145cc19aa28b85acd0467059c3cd29c88cdcc9099acecd17910b10d"
     },
-    "js/integrity.js": {
-      "v": 2,
-      "sha256": "7baf5ee5169aa7405fb2e0ca49198ce9d852f3e68b8d430b0ef6d36ec3f72682"
-    },
     "js/auth.js": {
       "v": 0,
       "sha256": ""

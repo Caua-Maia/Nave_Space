@@ -40,4 +40,4 @@ Depois **recarregue** a página (ideal **Ctrl+F5**).
 
 ## Ranking global (nuvem)
 
-`Cloud.pushScore` envia para o Supabase com `pilot_id` + nome + `integrity_token`. Limites de plausibilidade no cliente e trigger no Postgres (ver [PILOT-ID-ETAPAS.md](PILOT-ID-ETAPAS.md) e [roadmap/FASE1-seguranca.md](../roadmap/FASE1-seguranca.md)). Inserção manual no painel: tabela `scores`, preencher `pilot_id` e hash válido se quiser linha aceita.
+Cada partida de Sobrevivência abre uma sessão no servidor (`Cloud.startRun` → `rpc/start_run`) e o SALVAR envia por `Cloud.submitRun` → `rpc/submit_score`; quem decide se a pontuação vale é o servidor (tempo real da partida, ondas e teto de pontos). O ranking é lido por `rpc/get_leaderboard`. Não existe mais insert direto em `scores` (nem pelo painel com a chave anon). Detalhes em [../supabase/LEIA-ME.md](../supabase/LEIA-ME.md).
