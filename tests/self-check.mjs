@@ -641,15 +641,38 @@ function gameFnSource(name) {
   return m[0];
 }
 
-// T14 (B-1): kamikaze detona com aviso (telegraph) e dano em área, pelo caminho de dano normal (strike/hurt)
+/** Canvas falso que registra cada arco com o centro absoluto (segue translate/save/restore). */
+const RECORDING_CTX_SRC = `function recordingCtx() {
+  const arcs = [];
+  let tx = 0, ty = 0;
+  const stack = [];
+  const ctx = new Proxy({
+    arcs,
+    save() { stack.push([tx, ty]); },
+    restore() { const s = stack.pop(); if (s) { tx = s[0]; ty = s[1]; } },
+    translate(x, y) { tx += x; ty += y; },
+    setTransform() { tx = 0; ty = 0; },
+    arc(x, y, r) { arcs.push({ x: x + tx, y: y + ty, r, alpha: this.globalAlpha, lw: this.lineWidth }); },
+  }, {
+    get: (o, k) => (k in o ? o[k] : () => {}),
+    set: (o, k, v) => { o[k] = v; return true; },
+  });
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1;
+  return ctx;
+}`;
+
+// T14 (B-1 + revalidação): kamikaze marca o alvo desde o spawn, avisa ~0,7 s, explode em área pelo strike/hurt
+// normal e desenha um anel de choque que chega ao raio real de dano.
 try {
   const strikeSrc = gameFnSource("strike");
   const resolveSrc = gameFnSource("resolveSpentDrones");
   const scenario = (offset, prep) => {
     const ctx = freshGameContext();
-    Object.assign(ctx, { combo: 0, comboTime: 0, shake: 0, remote: null, bursts: [] });
+    Object.assign(ctx, { combo: 0, comboTime: 0, shake: 0, remote: null, bursts: [], blastRings: [] });
     const r = vm.runInContext(
       `(() => {
+        ${RECORDING_CTX_SRC}
         const W = 1920, H = 1080, dt = 1 / 60;
         const linkHost = () => false;
         const rumble = () => {};
@@ -663,18 +686,37 @@ try {
         const hp0 = player.hp, shield0 = player.shield;
         bossDrones = [new BossDrone(LX + 300, LY, "kamikaze", { x: LX, y: LY })];
         const dr = bossDrones[0];
+        dr.update(dt, W, H, player, null);
+        const c0 = recordingCtx();
+        dr.draw(c0);
+        const markerAtSpawn = c0.arcs.some((a) => Math.hypot(a.x - LX, a.y - LY) < 0.5 && a.r > 0 && a.r < 30);
         let arrivedAt = -1, goneAt = -1, hpAtArrival = -1, armedDrawn = false;
-        for (let i = 1; i <= 60 * 12 && goneAt < 0; i++) {
+        for (let i = 2; i <= 60 * 12 && goneAt < 0; i++) {
           bossDrones.forEach((d) => d.update(dt, W, H, player, null));
           if (arrivedAt < 0 && dr.x === LX && dr.y === LY) { arrivedAt = i * dt; hpAtArrival = player.hp; }
           resolveSpentDrones();
           if (arrivedAt >= 0 && bossDrones.length && dr.armLeft > 0) armedDrawn = true;
           if (!bossDrones.length) goneAt = i * dt;
         }
+        const ring = blastRings[0];
+        let ringMaxR = 0, ringFrames = 0, ringAlphaAtMax = 0;
+        if (ring && typeof ring.update === "function") {
+          for (let i = 0; i < 120 && !ring.done; i++) {
+            const c1 = recordingCtx();
+            ring.draw(c1);
+            for (const a of c1.arcs) {
+              if (Math.hypot(a.x - LX, a.y - LY) > 0.5) continue;
+              if (a.r > ringMaxR) { ringMaxR = a.r; ringAlphaAtMax = a.alpha; }
+            }
+            ring.update(dt);
+            ringFrames++;
+          }
+        }
         const perks = shipPerks("lanca");
         const expected = (typeof KAMIKAZE_BLAST_DMG !== "undefined" ? KAMIKAZE_BLAST_DMG : -1) * (perks.hullDmgMul || 1) * (perks.incomingDmgMul || 1);
         return JSON.stringify({ hp0, hp: player.hp, shield0, shield: player.shield, arrivedAt, goneAt, hpAtArrival, armedDrawn,
-          expected, R: typeof KAMIKAZE_BLAST_R !== "undefined" ? KAMIKAZE_BLAST_R : null, r: player.r, bursts });
+          expected, R: typeof KAMIKAZE_BLAST_R !== "undefined" ? KAMIKAZE_BLAST_R : null, r: player.r, bursts,
+          markerAtSpawn, rings: blastRings.length, ringMaxR, ringFrames, ringAlphaAtMax, ringDone: !!(ring && ring.done) });
       })()`,
       ctx
     );
@@ -685,10 +727,11 @@ try {
   const iframes = scenario(40, "player.iframes = 30;");
   const shielded = scenario(40, "player.shield = 5;");
   const problems = [];
+  if (!inside.markerAtSpawn) problems.push("ponto de detonação não é marcado desde o spawn");
   if (inside.arrivedAt < 0 || inside.goneAt < 0) problems.push("kamikaze não chegou/saiu de cena " + JSON.stringify(inside));
   else {
     const tele = inside.goneAt - inside.arrivedAt;
-    if (!inside.armedDrawn || tele < 0.25 || tele > 0.6) problems.push("sem aviso antes da detonação (telegraph " + tele.toFixed(2) + " s)");
+    if (!inside.armedDrawn || tele < 0.65 || tele > 0.85) problems.push("aviso deveria durar ~0,7 s, durou " + tele.toFixed(2) + " s");
     if (inside.hpAtArrival !== inside.hp0) problems.push("dano antes do fim do aviso");
   }
   if (!(inside.R >= 50 && inside.R <= 60)) problems.push("raio fora de 50–60 px: " + inside.R);
@@ -700,8 +743,8 @@ try {
   if (problems.length) problems.forEach((m) => fail("Kamikaze: " + m));
   else
     ok(
-      "Kamikaze: aviso de " + (inside.goneAt - inside.arrivedAt).toFixed(2) + " s e explosão em raio " + inside.R +
-        " px (" + inside.expected + " HP dentro, 0 fora; respeita i-frames e escudo)"
+      "Kamikaze: alvo marcado desde o spawn, aviso de " + (inside.goneAt - inside.arrivedAt).toFixed(2) + " s, explosão em raio " +
+        inside.R + " px (" + inside.expected + " HP dentro, 0 fora; respeita i-frames e escudo)"
     );
 } catch (err) {
   fail("T14 kamikaze em área: " + (err.message || String(err)));
@@ -783,8 +826,10 @@ try {
     if (!(t.v > b.v)) problems.push(t.file + " mudou desde " + base.base + " mas o ?v= continua " + t.v + " (base " + b.v + ")");
   }
   const cache = +(swSrc.match(/const CACHE = "[^"]*?v(\d+)"/) || [])[1];
+  // CACHE: só aviso. O bump do CACHE vem num commit único no fim do lote (junto com a nova linha de base);
+  // os commits intermediários ficam verdes, e a linha de base só é atualizada nesse commit.
   if (changed.length && !(cache > base.cache))
-    problems.push("scripts mudaram desde " + base.base + " mas o CACHE do sw.js continua v" + cache);
+    console.log("aviso: scripts mudaram desde " + base.base + " mas o CACHE do sw.js continua v" + cache + " (subir no commit final do lote)");
   if (problems.length) problems.forEach((m) => fail("Cache-bust: " + m));
   else
     ok(

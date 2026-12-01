@@ -539,7 +539,7 @@ const KAMIKAZE_BLAST_R = 56;
 /** Dano da explosão em área (passa pelo strike/hurt normal: respeita i-frames, escudo e perks). */
 const KAMIKAZE_BLAST_DMG = 28;
 /** Aviso (anel piscando) entre chegar no ponto e explodir, em segundos. */
-const KAMIKAZE_ARM_TIME = 0.35;
+const KAMIKAZE_ARM_TIME = 0.7;
 
 class BossDrone {
   constructor(x, y, kind, target) {
@@ -652,24 +652,58 @@ class BossDrone {
     const rr = KAMIKAZE_BLAST_R + (ship.r || 0);
     return dist2(this, ship) < rr * rr;
   }
+  /** Marca discreta no chão, no ponto travado, enquanto o kamikaze ainda está em voo. */
+  drawTargetMarker(ctx) {
+    const pulse = 0.5 + 0.5 * Math.sin(this.t * 6);
+    ctx.save();
+    ctx.translate(this.lockedX, this.lockedY);
+    ctx.globalAlpha = 0.28 + 0.14 * pulse;
+    ctx.strokeStyle = this.color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, TAU);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-15, 0);
+    ctx.lineTo(-11, 0);
+    ctx.moveTo(11, 0);
+    ctx.lineTo(15, 0);
+    ctx.moveTo(0, -15);
+    ctx.lineTo(0, -11);
+    ctx.moveTo(0, 11);
+    ctx.lineTo(0, 15);
+    ctx.stroke();
+    ctx.restore();
+  }
+  /** Aviso: disco crescendo até o raio real e anel do raio piscando, com contorno escuro para contraste. */
+  drawArming(ctx) {
+    const k = 1 - this.armLeft / KAMIKAZE_ARM_TIME;
+    const blink = ((this.armLeft * 12) | 0) % 2 === 0;
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.globalAlpha = 0.14 + 0.24 * k;
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.arc(0, 0, KAMIKAZE_BLAST_R * k, 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha = 0.6;
+    ctx.strokeStyle = "#000000";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, KAMIKAZE_BLAST_R, 0, TAU);
+    ctx.stroke();
+    ctx.globalAlpha = blink ? 1 : 0.55;
+    ctx.strokeStyle = blink ? "#ffffff" : this.color;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, KAMIKAZE_BLAST_R, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
   draw(ctx) {
-    if (this.kind === "kamikaze" && this.armLeft >= 0) {
-      const k = 1 - this.armLeft / KAMIKAZE_ARM_TIME;
-      const blink = ((this.armLeft * 20) | 0) % 2 === 0;
-      ctx.save();
-      ctx.translate(this.x, this.y);
-      ctx.globalAlpha = 0.12 + 0.2 * k;
-      ctx.fillStyle = this.color;
-      ctx.beginPath();
-      ctx.arc(0, 0, KAMIKAZE_BLAST_R * k, 0, TAU);
-      ctx.fill();
-      ctx.globalAlpha = blink ? 0.95 : 0.35;
-      ctx.strokeStyle = this.color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, KAMIKAZE_BLAST_R, 0, TAU);
-      ctx.stroke();
-      ctx.restore();
+    if (this.kind === "kamikaze" && !this.spent) {
+      if (this.armLeft >= 0) this.drawArming(ctx);
+      else this.drawTargetMarker(ctx);
     }
     ctx.save();
     ctx.translate(this.x, this.y);
