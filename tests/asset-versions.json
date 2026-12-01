@@ -1,7 +1,7 @@
 {
-  "_doc": "Linha de base da última versão publicada (CACHE v70). Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\". Atualize este arquivo junto com o bump do CACHE.",
-  "base": "v70",
-  "cache": 70,
+  "_doc": "Linha de base da última versão publicada (CACHE v71). Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\". Atualize este arquivo junto com o bump do CACHE.",
+  "base": "v71",
+  "cache": 71,
   "files": {
     "js/audio.js": {
       "v": 39,
@@ -24,8 +24,8 @@
       "sha256": "463250fe91eda820de51dee8ee1a1d39032cd776dfb02f78cc8ee1e7e73336a5"
     },
     "js/entities.js": {
-      "v": 60,
-      "sha256": "1e40867de577ae8e0f855f9a9519bdc4c94921959929019481cb74c23ddfdff7"
+      "v": 61,
+      "sha256": "c2e442ac43659eebb9055f966da8169f56e1ebf64dbc8ee06af09a1b121c29e0"
     },
     "js/save.js": {
       "v": 51,
@@ -92,8 +92,8 @@
       "sha256": "ce153efb89fc60798b047a9dfd556a143f17e82bb6580efcff8e605c460d3781"
     },
     "js/game/game-collide.js": {
-      "v": 1,
-      "sha256": "c9736297ac95be7bfcab9af199c88b197597a7f06dd9bd549edfe47c5ad2fcba"
+      "v": 2,
+      "sha256": "521b10924edcd333d52bf87c0040d03aa5e73d725cc79b9730540146925b762f"
     },
     "js/game/game-spawn.js": {
       "v": 1,
@@ -104,8 +104,8 @@
       "sha256": "43ba1d9e6b6c033efaf83288976c6c1fa56dd85285a072014f755e678a602d09"
     },
     "js/game.js": {
-      "v": 76,
-      "sha256": "c295c1eb4159c9ac9b05d7e461e51ff6eac7ea7dd55e54e58592eded480e9a0e"
+      "v": 77,
+      "sha256": "8b39f436bb3108b1ef6f1d50afe914c80735a1bbad1166fc75c76ac995834776"
     },
     "js/main.js": {
       "v": 43,
