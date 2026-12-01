@@ -60,8 +60,24 @@ const GameUi = (() => {
     syncMenuPointer();
   }
 
-  function pilotTagOf(s) {
-    return typeof Save.pilotTag === "function" ? Save.pilotTag(s.pilotId) : "";
+  /** Tag da conta = a do ranking global: sha256('nave-tag:'+uid) da sessão anônima (calculada 1x por uid). */
+  const ownTag = { uid: "", tag: "", busy: "" };
+
+  function pilotTagOf() {
+    const uid = typeof Auth !== "undefined" ? Auth.uid() : "";
+    if (!uid) return "";
+    if (ownTag.uid === uid) return ownTag.tag;
+    if (ownTag.busy !== uid) {
+      ownTag.busy = uid;
+      Auth.tagOf(uid).then((tag) => {
+        if (ownTag.busy !== uid) return;
+        ownTag.uid = uid;
+        ownTag.tag = tag || "";
+        ownTag.busy = "";
+        if (tag) refreshTitle();
+      });
+    }
+    return "";
   }
 
   function pilotIdHint(s) {
@@ -180,14 +196,16 @@ const GameUi = (() => {
     rows.forEach((entry) => {
       const li = document.createElement("li");
       const ship = api.shipRankLabel(entry.shipId);
-      const tag = entry.pilotId && typeof Save.pilotTag === "function" ? Save.pilotTag(entry.pilotId) : "";
+      // pilot_tag vem pronto do get_leaderboard; linhas locais não têm tag
+      const tag = /^[0-9A-F]{4}$/.test(String(entry.pilotTag || "")) ? entry.pilotTag : "";
       const who = escapeRankText(entry.name) + (tag ? " #" + tag : "");
       const t =
         who +
         " — " +
         entry.score.toLocaleString("pt-BR") +
         (entry.extra ? " · " + escapeRankText(entry.extra) : "") +
-        (ship ? " · " + escapeRankText(ship) : "");
+        (ship ? " · " + escapeRankText(ship) : "") +
+        (entry.verified === false ? " · antigo" : "");
       li.textContent = t;
       ol.appendChild(li);
     });
@@ -323,5 +341,6 @@ const GameUi = (() => {
     refreshTitle,
     formatTime,
     fillRanks,
+    fillRankOl,
   };
 })();

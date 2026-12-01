@@ -1444,18 +1444,56 @@ if (process.env.SELF_CHECK_CHILD !== "1") {
   }
 }
 
-// E2-T10: piloto novo sem nome vê exatamente "Conta #XXXX criada. Digite um nome para entrar no ranking."
+// E2-T10 (+E3): piloto novo sem nome vê "Conta #XXXX criada. Digite um nome para entrar no ranking.";
+// desde a E3 a tag é a do servidor, sha256('nave-tag:'+uid) da sessão anônima (sem sessão: "Conta criada.")
 try {
   const pid = "a1b2c3d4-e5f6-4789-a012-3456789abcde";
-  const g = bootGame({ storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: pid, name: "" }) } });
-  const tag = g.k("Save.pilotTag(" + JSON.stringify(pid) + ")");
+  const uid = "0b5e7a0c-1d2e-4f30-8a4b-5c6d7e8f9a0b";
+  const session = { access_token: "AT", refresh_token: "RT", uid, expires_at: Math.floor(Date.now() / 1000) + 3600 };
+  const g = bootGame({ storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: pid, name: "" }), "nave-auth-v1": JSON.stringify(session) } });
+  for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
+  g.k("GameUi.refreshTitle()");
+  const tag = hexSha256("nave-tag:" + uid).slice(0, 4).toUpperCase();
   const want = "Conta #" + tag + " criada. Digite um nome para entrar no ranking.";
   const got = String(g.ctx.document.getElementById("story-save").textContent);
-  if (!tag) fail("E2-T10: Save.pilotTag vazio para o pilotId do teste");
-  else if (got !== want) fail("E2-T10 título sem nome: esperado \"" + want + "\", veio \"" + got + "\"");
-  else ok("E2-T10: piloto sem nome → \"" + got + "\"");
+  const g0 = bootGame({ storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: pid, name: "" }) } });
+  const got0 = String(g0.ctx.document.getElementById("story-save").textContent);
+  if (got !== want) fail("E2-T10 título sem nome: esperado \"" + want + "\", veio \"" + got + "\"");
+  else if (got0 !== "Conta criada. Digite um nome para entrar no ranking.") fail("E2-T10 sem sessão: veio \"" + got0 + "\"");
+  else ok("E2-T10 (+E3): piloto sem nome → \"" + got + "\" (tag do servidor); sem sessão → \"" + got0 + "\"");
 } catch (err) {
   fail("E2-T10 título sem nome: " + (err.message || String(err)));
+}
+
+// E3-UI: ranking global usa pilot_tag/verified do servidor; nome vira texto (sem HTML); linha antiga leva o selo "antigo"
+try {
+  const g = bootGame();
+  const made = [];
+  g.ctx.document.createElement = (t) => {
+    const o = { tag: t, textContent: "", innerHTML: "" };
+    made.push(o);
+    return o;
+  };
+  const ol = { textContent: "", appendChild() {} };
+  g.ctx.__ol = ol;
+  g.ctx.__rows = [
+    { name: "<img src=x onerror=alert(1)>", score: 900, extra: "onda 4", shipId: "dardo", pilotTag: "A1B2", verified: true },
+    { name: "LEGADO", score: 800, extra: "onda 3", shipId: "lanca", pilotTag: "", verified: false },
+    { pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Local", score: 10, extra: "onda 1", shipId: "lanca" },
+  ];
+  if (typeof g.k("GameUi.fillRankOl") !== "function") throw new Error("GameUi.fillRankOl não exportado");
+  g.k("GameUi.fillRankOl(__ol, __rows)");
+  const lines = made.map((m) => String(m.textContent));
+  const problems = [];
+  // fillRankOl já escapava < > & antes do textContent (inalterado): o nome aparece escapado e nunca vira HTML
+  if (!/^&lt;img src=x onerror=alert\(1\)&gt; #A1B2 — /.test(lines[0] || "")) problems.push("linha 1: " + lines[0]);
+  if (made.some((m) => m.innerHTML)) problems.push("usou innerHTML");
+  if (!/^LEGADO — .*· antigo$/.test(lines[1] || "")) problems.push("linha 2 (verified=false): " + lines[1]);
+  if (/#/.test(lines[2] || "")) problems.push("linha local não deveria mostrar tag (a tag agora é a da conta no servidor): " + lines[2]);
+  if (problems.length) problems.forEach((m) => fail("E3-UI ranking: " + m));
+  else ok("E3-UI: ranking mostra pilot_tag do servidor, selo \"antigo\" em verified=false e nome só como texto");
+} catch (err) {
+  fail("E3-UI ranking: " + (err.message || String(err)));
 }
 
 // E2-T11: window.__FEATURES__ congelado e não reatribuível — não dá pra religar História/online pelo console
