@@ -40,6 +40,10 @@
   let stageDone = false;
   let pendingStage = 1;
   let scoreSaved = false;
+  /** Partida aberta no servidor (rpc/start_run). Sem runId a partida não vale para o ranking global. */
+  let runId = null;
+  let runTicket = 0;
+  let localSavedSignature = "";
   let lastSaveSignature = "";
   let lastBossWave = 0;
   let surgeTimer = 14;
@@ -228,12 +232,35 @@
     return f * h;
   }
 
+  function isRunId(v) {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(v || ""));
+  }
+
+  /** Fora da Sobrevivência (DEV, História) não há partida no servidor; resposta atrasada de start_run é descartada. */
+  function dropRun() {
+    runTicket += 1;
+    runId = null;
+  }
+
+  /** Abre a partida no servidor sem travar o início; a resposta só vale se ainda for a mesma partida. */
+  function requestRun() {
+    dropRun();
+    if (mode !== "survival" || typeof Cloud === "undefined" || typeof Cloud.startRun !== "function") return;
+    const ticket = runTicket;
+    Cloud.startRun(data().shipId)
+      .then((id) => {
+        if (ticket === runTicket && mode === "survival" && isRunId(id)) runId = id;
+      })
+      .catch(() => {});
+  }
+
   function buildSessionSnapshot() {
     return {
       v: 2,
       cw: w,
       ch: h,
       mode,
+      runId,
       stageId,
       score,
       stageScore,
@@ -311,6 +338,8 @@
     drainBullets(bullets);
     drainEnemies(enemies);
     mode = s.mode;
+    runTicket += 1;
+    runId = isRunId(s.runId) ? s.runId : null;
     stageId = s.stageId;
     score = s.score;
     stageScore = s.stageScore;
@@ -685,6 +714,7 @@
     stageStartScore = 0;
     lastBossWave = 0;
     resetArena();
+    requestRun();
     setPilotSlot(player, "");
     if (els.btnSaveScore) els.btnSaveScore.classList.remove("hidden");
     if (els.overNameRow) els.overNameRow.classList.remove("hidden");
@@ -732,6 +762,7 @@
     AudioFx.resume();
     commitName(els.pilotName.value);
     mode = "devlab";
+    dropRun();
     score = 0;
     stageStartScore = 0;
     lastBossWave = 9999;
@@ -773,6 +804,7 @@
   function startStoryStage(id) {
     Save.clearSession();
     mode = "story";
+    dropRun();
     stageId = id;
     const s = data();
     score = s.story.campaignScore || 0;
@@ -863,34 +895,68 @@
     return `survival|${wave}|${sc}|${n}`;
   }
 
+  /** Texto para cada recusa do submit_score (cliente_e_testes.md §1.1). */
   function cloudRankFailText(reason) {
-    if (reason === "plausible" || reason === "cap") {
-      return "Nuvem recusou: pontuação incompatível com esta run.";
+    switch (reason) {
+      case "run_invalid":
+      case "run_used":
+        return "Essa partida já foi enviada ou não vale para o ranking.";
+      case "run_expired":
+        return "A partida ficou aberta tempo demais (mais de 12 h) e não vale para o ranking.";
+      case "rate_limit":
+        return "Muitos envios seguidos; tente em alguns minutos.";
+      case "name_invalid":
+        return "Use 1 a 16 letras, números, espaço, ponto, hífen ou _.";
+      case "too_fast":
+      case "time_mismatch":
+      case "wave_implausible":
+      case "score_implausible":
+      case "input_invalid":
+        return "Nuvem recusou: pontuação incompatível com esta partida.";
+      case "no_run":
+        return "Esta partida não vale para o ranking global (sem conexão no início).";
+      case "rejected":
+        return "Nuvem recusou o envio.";
+      default:
+        return "Nuvem indisponível — tente de novo depois.";
     }
-    if (reason === "integrity") {
-      return "Nuvem recusou: falha ao assinar a pontuação (atualize a página).";
-    }
-    if (reason === "rejected") return "Nuvem recusou o envio (validação ou limite).";
-    if (reason === "missing") return "Defina um nome no menu para enviar ao ranking global.";
-    return "Nuvem indisponível — tente de novo depois.";
   }
 
-  function publishRankEntry(msgEl, kind, entry) {
+  /**
+   * Grava no ranking local e, só na Sobrevivência com partida aberta no servidor, envia por Cloud.submitRun.
+   * Resolve { where, ok, final }. História/campanha fica só neste aparelho.
+   */
+  function publishRankEntry(msgEl, kind, entry, signature) {
     const who = entry.name || "ANÔNIMO";
-    Save.pushBoard(kind, entry);
-    if (typeof Cloud === "undefined") {
+    if (!signature || signature !== localSavedSignature) {
+      Save.pushBoard(kind, entry);
+      localSavedSignature = signature || "";
+    }
+    if (kind !== "survival" || typeof Cloud === "undefined" || typeof Cloud.submitRun !== "function") {
       if (msgEl) msgEl.textContent = `Registro de ${who} salvo neste aparelho.`;
-      return Promise.resolve("local");
+      return Promise.resolve({ where: "local", ok: false, final: true });
+    }
+    const sentRun = runId;
+    if (!sentRun) {
+      if (msgEl) msgEl.textContent = `Registro de ${who} salvo neste aparelho. ${cloudRankFailText("no_run")}`;
+      return Promise.resolve({ where: "local", ok: false, final: true });
     }
     if (msgEl) msgEl.textContent = "Salvando no ranking…";
-    return Cloud.pushScore(kind, entry).then((pack) => {
-      const result = pack && typeof pack === "object" ? pack : { ok: !!pack, reason: pack ? "ok" : "network" };
-      const text = result.ok
-        ? `Registro de ${who} salvo local e enviado ao ranking global.`
-        : `Registro de ${who} salvo neste aparelho. ${cloudRankFailText(result.reason)}`;
-      if (msgEl) msgEl.textContent = text;
-      return result.ok ? "cloud" : "local-fallback";
-    });
+    return Cloud.submitRun(sentRun, {
+      name: entry.name,
+      score: entry.score,
+      wave: entry.wave,
+      playSeconds: entry.playSeconds,
+    })
+      .catch(() => ({ ok: false, reason: "network", final: false }))
+      .then((result) => {
+        if (result.final && runId === sentRun) runId = null;
+        const text = result.ok
+          ? `Registro de ${result.name || who} salvo local e enviado ao ranking global.`
+          : `Registro de ${who} salvo neste aparelho. ${cloudRankFailText(result.reason)}`;
+        if (msgEl) msgEl.textContent = text;
+        return { where: result.ok ? "cloud" : "local-fallback", ok: !!result.ok, final: !!result.final };
+      });
   }
 
   function gameOver() {
@@ -2312,12 +2378,21 @@
       const extra = mode === "story" ? `fase ${stageId}` : `onda ${wave}`;
       scoreSaved = true;
       lastSaveSignature = sig;
-      publishRankEntry(els.saveMsg, kind, {
-        name,
-        score,
-        extra,
-        shipId,
-        playSeconds: Math.floor(elapsed),
+      publishRankEntry(
+        els.saveMsg,
+        kind,
+        {
+          name,
+          score,
+          extra,
+          shipId,
+          wave,
+          playSeconds: Math.floor(elapsed),
+        },
+        sig
+      ).then((r) => {
+        // rate_limit, name_invalid ou rede: a partida continua aberta no servidor, então dá para tentar de novo
+        if (r && !r.ok && !r.final && lastSaveSignature === sig) scoreSaved = false;
       });
     });
     listen(els.btnRetry, "click", () => {
@@ -2338,13 +2413,18 @@
       scoreSaved = true;
       lastSaveSignature = sig;
       const shipId = data().shipId;
-      publishRankEntry(els.winMsg, "story", {
-        name,
-        score,
-        extra: "campanha",
-        shipId,
-        playSeconds: Math.floor(elapsed),
-      });
+      publishRankEntry(
+        els.winMsg,
+        "story",
+        {
+          name,
+          score,
+          extra: "campanha",
+          shipId,
+          playSeconds: Math.floor(elapsed),
+        },
+        sig
+      );
     });
     listen(els.btnWinMenu, "click", goMenu);
     listen(els.pilotName, "change", () => commitName(els.pilotName.value));
@@ -2358,6 +2438,12 @@
       setState: (v) => {
         state = v;
       },
+      getRunId: () => runId,
+      setRunId: (v) => {
+        runId = isRunId(v) ? v : null;
+      },
+      buildSessionSnapshot,
+      applySessionSnapshot,
       getMode: () => mode,
       setMode: (v) => {
         mode = v;
@@ -2566,6 +2652,7 @@
     if (typeof Cloud !== "undefined") {
       if (featureOn("online") && typeof Net !== "undefined") Cloud.watchCoop(() => syncCoopButton());
       Cloud.pull().then(() => refreshTitle());
+      if (typeof Cloud.flushPending === "function") Cloud.flushPending().catch(() => {});
     }
     syncCoopButton();
     syncPauseSave();

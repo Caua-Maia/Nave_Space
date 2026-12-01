@@ -927,7 +927,7 @@ try {
  * Elementos guardam listeners: click(id) dispara o "click" registrado no bind().
  * Rede bloqueada: fetch nunca resolve (só registra a URL) e WebSocket conta e lança.
  */
-function bootGame({ skipScripts = [], dropIds = [], storage = {} } = {}) {
+function bootGame({ skipScripts = [], dropIds = [], storage = {}, fetchImpl = null } = {}) {
   const log = { ws: 0, intervals: [], fetches: [], posts: [], alerts: [], pruned: [] };
   const drop = new Set(dropIds);
   const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((x) => x[1]));
@@ -1040,7 +1040,7 @@ function bootGame({ skipScripts = [], dropIds = [], storage = {} } = {}) {
     fetch: (url, opts) => {
       log.fetches.push(String(url));
       if (opts && opts.body) log.posts.push({ url: String(url), body: String(opts.body) });
-      return new Promise(() => {});
+      return fetchImpl ? fetchImpl(String(url), opts) : new Promise(() => {});
     },
     WebSocket: function () {
       log.ws += 1;
@@ -1196,7 +1196,7 @@ function cloudContext(fetchImpl) {
     log.fetches.push(String(url));
     return fetchImpl ? fetchImpl(String(url), opts) : new Promise(() => {});
   };
-  for (const f of ["js/save.js", "js/integrity.js", "js/cloud.js"]) vm.runInContext(readText(f), ctx, { filename: f });
+  for (const f of ["js/save.js", "js/auth.js", "js/cloud.js"]) vm.runInContext(readText(f), ctx, { filename: f });
   return { ctx, log };
 }
 
@@ -1381,9 +1381,9 @@ try {
   });
   survivalFlow(g);
   await new Promise((r) => setTimeout(r, 50));
-  const push = g.log.posts.find((p) => /\/rest\/v1\/scores/.test(p.url));
-  if (!push) problems.push("SALVAR PONTUAÇÃO não enviou nada para /rest/v1/scores");
-  else if (!/"mode":"survival"/.test(push.body)) problems.push("envio ao ranking sem mode=survival: " + push.body.slice(0, 120));
+  const direct = g.log.fetches.filter((u) => /\/rest\/v1\/scores/.test(u));
+  if (direct.length) problems.push("ainda fala direto com /rest/v1/scores: " + direct[0]);
+  const startsBeforeDev = g.log.fetches.filter((u) => /rpc\/start_run/.test(u)).length;
   const devFight = (spec) => ({ target: { closest: () => ({ dataset: { devFight: spec } }) } });
   for (const spec of ["mega:titan", "mega:prisma", "mega:orbita", "boss:mini_rock", "boss:mini_hunter", "boss:cruiser", "boss:core"]) {
     try {
@@ -1402,8 +1402,11 @@ try {
       problems.push("DEV " + spec + ": " + (err.message || String(err)));
     }
   }
+  // E3-SC5: a Área DEV nunca abre partida no servidor
+  const devStarts = g.log.fetches.filter((u) => /rpc\/start_run/.test(u)).length - startsBeforeDev;
+  if (devStarts) problems.push("Área DEV chamou rpc/start_run " + devStarts + "x");
   if (problems.length) problems.forEach((m) => fail("E2-T8 regressão: " + m));
-  else ok("E2-T8 (regressão): ranking envia survival pelo REST; Área DEV abre os 3 megas e os 4 bosses clássicos");
+  else ok("E2-T8 (regressão) + E3-SC5: ranking sem REST direto em scores; Área DEV abre os 3 megas e os 4 bosses e não chama start_run");
 } catch (err) {
   fail("E2-T8 regressão: " + (err.message || String(err)));
 }
@@ -1588,6 +1591,238 @@ try {
   else ok("E3-AUTH: auth.js faz signup {} → nave-auth-v1 (com legacyPilotId), renova com < 60 s, offline → null, tag = sha256('nave-tag:'+uid)");
 } catch (err) {
   fail("E3-AUTH: " + (err.message || String(err)));
+}
+
+// E3-SC2: cloud.js só fala com o ranking por RPC (nada de POST/GET direto em /rest/v1/scores)
+try {
+  const src = readText("js/cloud.js");
+  const problems = [];
+  if (/\/rest\/v1\/scores/.test(src)) problems.push("cloud.js ainda monta /rest/v1/scores");
+  for (const fn of ["rpc/start_run", "rpc/submit_score", "rpc/get_leaderboard"].map((x) => x.split("/")[1]))
+    if (!new RegExp('"' + fn + '"|rpc/' + fn).test(src)) problems.push("cloud.js não chama " + fn);
+  if (/pushScore|validateScorePush|dedupeScores/.test(src)) problems.push("pushScore/validateScorePush/dedupeScores continuam no cloud.js");
+  if (problems.length) problems.forEach((m) => fail("E3-SC2: " + m));
+  else ok("E3-SC2: cloud.js sem acesso direto a /rest/v1/scores; ranking só por start_run/submit_score/get_leaderboard");
+} catch (err) {
+  fail("E3-SC2: " + (err.message || String(err)));
+}
+
+/** Supabase falso para os testes do cliente: signup/refresh/start_run/submit_score/get_leaderboard. */
+function fakeSupabase(opts = {}) {
+  const st = { signups: 0, refreshes: 0, starts: [], submits: [], boards: 0, token: "AT1", runN: 0 };
+  const submitPlan = opts.submitPlan || [];
+  const handler = (url, o) => {
+    const body = o && o.body ? JSON.parse(o.body) : null;
+    const auth = (o && o.headers && o.headers.Authorization) || "";
+    if (/\/auth\/v1\/signup$/.test(url)) {
+      st.signups += 1;
+      return jsonRes(200, { access_token: st.token, refresh_token: "RT1", expires_in: 3600, user: { id: UID_A, is_anonymous: true } });
+    }
+    if (/\/auth\/v1\/token\?grant_type=refresh_token/.test(url)) {
+      st.refreshes += 1;
+      st.token = "AT" + (st.refreshes + 1);
+      return jsonRes(200, { access_token: st.token, refresh_token: "RT" + (st.refreshes + 1), expires_in: 3600, user: { id: UID_A } });
+    }
+    if (/\/rest\/v1\/rpc\/start_run$/.test(url)) {
+      st.starts.push({ body, auth });
+      if (opts.startFail) return opts.startFail === "network" ? Promise.reject(new TypeError("offline")) : jsonRes(200, { ok: false, reason: opts.startFail });
+      st.runN += 1;
+      return jsonRes(200, { ok: true, run_id: "00000000-0000-4000-8000-" + String(st.runN).padStart(12, "0"), started_at: new Date().toISOString(), expires_at: new Date(Date.now() + 43200000).toISOString() });
+    }
+    if (/\/rest\/v1\/rpc\/submit_score$/.test(url)) {
+      st.submits.push({ body, auth });
+      const step = submitPlan.length ? submitPlan.shift() : { ok: true };
+      if (step === "network") return Promise.reject(new TypeError("offline"));
+      if (typeof step === "number") return jsonRes(step, { code: "42501", message: "auth_required" });
+      if (step.ok) return jsonRes(200, { ok: true, score_id: 1, name: body.p_name });
+      return jsonRes(200, { ok: false, reason: step.reason });
+    }
+    if (/\/rest\/v1\/rpc\/get_leaderboard/.test(url)) {
+      st.boards += 1;
+      return jsonRes(200, opts.board || []);
+    }
+    if (/\/rest\/v1\/pilots/.test(url)) return jsonRes(200, []);
+    return jsonRes(404, null);
+  };
+  return { st, handler };
+}
+const tick = () => new Promise((r) => setImmediate(r));
+async function settle(n = 12) {
+  for (let i = 0; i < n; i++) await tick();
+}
+
+// E3-SC4 (Cloud): contrato do submit_score — corpo, motivo → final (zera o runId?), 401 renova 1x, rede guarda 1 reenvio no boot
+try {
+  const problems = [];
+  const RUN = "00000000-0000-4000-8000-000000000001";
+  const finals = {
+    run_invalid: true, run_used: true, run_expired: true, too_fast: true, time_mismatch: true,
+    wave_implausible: true, score_implausible: true, input_invalid: true, rate_limit: false, name_invalid: false,
+  };
+  // startRun
+  {
+    const fake = fakeSupabase();
+    const { ctx } = cloudContext(fake.handler);
+    const id = await vm.runInContext('Cloud.startRun("dardo")', ctx);
+    const call = fake.st.starts[0];
+    if (id !== RUN) problems.push("startRun devolveu " + id);
+    if (!call || JSON.stringify(call.body) !== JSON.stringify({ p_ship: "dardo", p_client: "web-e3" })) problems.push("start_run com corpo " + JSON.stringify(call && call.body));
+    if (!call || call.auth !== "Bearer AT1") problems.push("start_run sem o Bearer do usuário");
+    const fakeRl = fakeSupabase({ startFail: "rate_limit" });
+    const c2 = cloudContext(fakeRl.handler).ctx;
+    if ((await vm.runInContext('Cloud.startRun("lanca")', c2)) !== null) problems.push("startRun com rate_limit deveria dar null");
+    const c3 = cloudContext(fakeSupabase({ startFail: "network" }).handler).ctx;
+    if ((await vm.runInContext('Cloud.startRun("lanca")', c3)) !== null) problems.push("startRun offline deveria dar null");
+  }
+  // cada motivo
+  for (const reason of Object.keys(finals)) {
+    const fake = fakeSupabase({ submitPlan: [{ ok: false, reason }] });
+    const { ctx } = cloudContext(fake.handler);
+    const r = await vm.runInContext(`Cloud.submitRun("${RUN}", { name: "  Ana   Lúcia ", score: 1234, wave: 3, playSeconds: 61.7 })`, ctx);
+    if (!r || r.ok !== false || r.reason !== reason || r.final !== finals[reason]) problems.push(reason + " → " + JSON.stringify(r));
+  }
+  // ok + corpo exato
+  {
+    const fake = fakeSupabase();
+    const { ctx } = cloudContext(fake.handler);
+    const r = await vm.runInContext(`Cloud.submitRun("${RUN}", { name: "  Ana   Lúcia ", score: 1234, wave: 3, playSeconds: 61.7 })`, ctx);
+    const sent = fake.st.submits[0];
+    const want = { p_run_id: RUN, p_name: "Ana Lúcia", p_score: 1234, p_wave: 3, p_play_seconds: 61 };
+    if (!r || r.ok !== true || r.final !== true) problems.push("ok → " + JSON.stringify(r));
+    if (!sent || JSON.stringify(sent.body) !== JSON.stringify(want)) problems.push("corpo do submit_score: " + JSON.stringify(sent && sent.body));
+    if (!sent || sent.auth !== "Bearer AT1") problems.push("submit_score sem o Bearer do usuário");
+    const bad = await vm.runInContext(`Cloud.submitRun("${RUN}", { name: "<b>", score: 1, wave: 1, playSeconds: 20 })`, ctx);
+    if (bad.reason !== "name_invalid" || fake.st.submits.length !== 1) problems.push("nome inválido deveria parar no cliente (name_invalid) sem chamar o servidor");
+    const none = await vm.runInContext(`Cloud.submitRun(null, { name: "Ana", score: 1, wave: 1, playSeconds: 20 })`, ctx);
+    if (none.reason !== "no_run" || fake.st.submits.length !== 1) problems.push("sem runId não pode enviar");
+  }
+  // 401 → renova 1x e repete
+  {
+    const fake = fakeSupabase({ submitPlan: [401, { ok: true }] });
+    const { ctx } = cloudContext(fake.handler);
+    const r = await vm.runInContext(`Cloud.submitRun("${RUN}", { name: "Ana", score: 10, wave: 1, playSeconds: 20 })`, ctx);
+    if (!r.ok || fake.st.refreshes !== 1 || fake.st.submits.length !== 2 || fake.st.submits[1].auth !== "Bearer AT2") problems.push("401: renovou " + fake.st.refreshes + "x, enviou " + fake.st.submits.length + "x → " + JSON.stringify(r));
+    const fake2 = fakeSupabase({ submitPlan: [401, 401, { ok: true }] });
+    const c2 = cloudContext(fake2.handler).ctx;
+    const r2 = await vm.runInContext(`Cloud.submitRun("${RUN}", { name: "Ana", score: 10, wave: 1, playSeconds: 20 })`, c2);
+    if (r2.reason !== "network" || fake2.st.submits.length !== 2 || fake2.st.refreshes !== 1) problems.push("401 duas vezes deveria parar em 'network' após 1 renovação (enviou " + fake2.st.submits.length + "x)");
+  }
+  // rede → guarda e reenvia 1x no boot; vencido é descartado
+  {
+    const fake = fakeSupabase({ submitPlan: ["network", { ok: true }] });
+    const { ctx } = cloudContext(fake.handler);
+    const r = await vm.runInContext(`Cloud.submitRun("${RUN}", { name: "Ana", score: 10, wave: 1, playSeconds: 20 })`, ctx);
+    const kept = JSON.parse(vm.runInContext('localStorage.getItem("nave-cloud-pending-v1") || "[]"', ctx));
+    if (r.reason !== "network" || r.final !== false || kept.length !== 1 || kept[0].runId !== RUN) problems.push("rede: não guardou o envio pendente");
+    const out = await vm.runInContext("Cloud.flushPending()", ctx);
+    const left = vm.runInContext('localStorage.getItem("nave-cloud-pending-v1")', ctx);
+    if (!out || !out[0] || out[0].ok !== true || fake.st.submits.length !== 2 || left) problems.push("flushPending não reenviou 1x: " + JSON.stringify(out));
+    const again = await vm.runInContext("Cloud.flushPending()", ctx);
+    if (again.length || fake.st.submits.length !== 2) problems.push("flushPending reenviou mais de 1x");
+    vm.runInContext(`localStorage.setItem("nave-cloud-pending-v1", JSON.stringify([{ runId: "${RUN}", payload: { p_run_id: "${RUN}" }, until: Date.now() - 1000 }]))`, ctx);
+    const old = await vm.runInContext("Cloud.flushPending()", ctx);
+    if (fake.st.submits.length !== 2 || !old[0] || old[0].reason !== "run_expired") problems.push("pendente fora do prazo não deveria ser reenviado");
+  }
+  // leaderboard por RPC: pilot_tag/verified prontos do servidor
+  {
+    const fake = fakeSupabase({ board: [
+      { pos: 1, name: "<img src=x onerror=alert(1)>", score: 900, wave: "onda 4", ship_id: "dardo", pilot_tag: "A1B2", verified: true, created_at: "2026-12-01T00:00:00Z" },
+      { pos: 2, name: "LEGADO", score: 800, wave: "onda 3", ship_id: "lanca", pilot_tag: null, verified: false, created_at: "2026-11-01T00:00:00Z" },
+    ] });
+    const { ctx, log } = cloudContext(fake.handler);
+    const b = JSON.parse(JSON.stringify(await vm.runInContext("Cloud.boards()", ctx)));
+    const row = b.survival && b.survival[0];
+    if (!b.ok || b.survival.length !== 2 || row.pilotTag !== "A1B2" || row.verified !== true || row.extra !== "onda 4" || b.survival[1].verified !== false)
+      problems.push("boards via get_leaderboard: " + JSON.stringify(b));
+    if (!log.fetches.some((u) => /rpc\/get_leaderboard/.test(u))) problems.push("boards não usou rpc/get_leaderboard");
+    if (fake.st.signups) problems.push("ler o ranking não deveria criar conta");
+  }
+  if (problems.length) problems.forEach((m) => fail("E3-SC4 cloud: " + m));
+  else ok("E3-SC4 (Cloud): start_run/submit_score com Bearer do usuário, corpo exato, 10 motivos → final certo, 401 renova 1x, rede → 1 reenvio no boot no prazo, leaderboard por RPC");
+} catch (err) {
+  fail("E3-SC4 cloud: " + (err.message || String(err)));
+}
+
+// E3-SC4/5/6 (jogo): texto de cada motivo, runId zerado só quando a partida acabou no servidor; História não envia; session guarda o runId
+try {
+  const problems = [];
+  const texts = {
+    run_invalid: /já foi enviada ou não vale para o ranking/,
+    run_used: /já foi enviada ou não vale para o ranking/,
+    run_expired: /aberta tempo demais/,
+    rate_limit: /Muitos envios seguidos/,
+    name_invalid: /Use 1 a 16 letras/,
+    too_fast: /pontuação incompatível com esta partida/,
+    time_mismatch: /pontuação incompatível com esta partida/,
+    wave_implausible: /pontuação incompatível com esta partida/,
+    score_implausible: /pontuação incompatível com esta partida/,
+    input_invalid: /pontuação incompatível com esta partida/,
+    ok: /enviado ao ranking global/,
+  };
+  const keep = new Set(["rate_limit", "name_invalid"]);
+  const reasons = Object.keys(texts);
+  const fake = fakeSupabase({ submitPlan: reasons.map((r) => (r === "ok" ? { ok: true } : { ok: false, reason: r })) });
+  const g = bootGame({
+    storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Ana" }) },
+    fetchImpl: fake.handler,
+  });
+  if (typeof g.k("k.getRunId") !== "function") throw new Error("GameBridge sem getRunId");
+  g.click("btn-enter");
+  g.click("btn-survival");
+  g.click("btn-ship-go");
+  for (const reason of reasons) {
+    await settle();
+    const rid = g.k("k.getRunId()");
+    if (!rid) {
+      problems.push(reason + ": partida sem runId depois do start_run");
+      break;
+    }
+    g.frames(5);
+    g.k("k.gameOver()");
+    g.ctx.document.getElementById("over-name").value = "Ana";
+    g.click("btn-save-score");
+    await settle();
+    const msg = String(g.ctx.document.getElementById("save-msg").textContent);
+    if (!texts[reason].test(msg)) problems.push(reason + ": texto \"" + msg + "\"");
+    const after = g.k("k.getRunId()");
+    if (keep.has(reason) ? after !== rid : after !== null) problems.push(reason + ": runId " + (after ? "mantido" : "zerado") + " (esperado " + (keep.has(reason) ? "mantido" : "zerado") + ")");
+    g.click("btn-retry");
+  }
+  // sem runId (start_run falhou) → não envia e avisa
+  const fake2 = fakeSupabase({ startFail: "network" });
+  const g2 = bootGame({ storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Ana" }) }, fetchImpl: fake2.handler });
+  g2.click("btn-enter");
+  g2.click("btn-survival");
+  g2.click("btn-ship-go");
+  await settle();
+  g2.k("k.gameOver()");
+  g2.ctx.document.getElementById("over-name").value = "Ana";
+  g2.click("btn-save-score");
+  await settle();
+  if (fake2.st.submits.length) problems.push("sem runId enviou submit_score");
+  if (!/não vale para o ranking global/.test(String(g2.ctx.document.getElementById("save-msg").textContent))) problems.push("sem runId: falta o aviso de que a partida não vale ranking");
+  // SC-6: snapshot da partida leva o runId; restaurar devolve; snapshot sem runId não é elegível
+  g2.k("k.setRunId && k.setRunId('00000000-0000-4000-8000-0000000000aa')");
+  const snap = g2.k("k.buildSessionSnapshot && k.buildSessionSnapshot()");
+  if (!snap || snap.runId !== "00000000-0000-4000-8000-0000000000aa") problems.push("buildSessionSnapshot sem runId");
+  else {
+    g2.k("k.setRunId(null)");
+    g2.k("k.applySessionSnapshot(" + JSON.stringify(snap) + ")");
+    if (g2.k("k.getRunId()") !== snap.runId) problems.push("applySessionSnapshot não restaurou o runId");
+    const noRun = Object.assign({}, snap);
+    delete noRun.runId;
+    g2.k("k.applySessionSnapshot(" + JSON.stringify(noRun) + ")");
+    if (g2.k("k.getRunId()") !== null) problems.push("session sem runId deveria ficar sem runId");
+  }
+  // SC-5: História fica só no ranking local
+  const src = readText("js/game.js");
+  const pub = src.slice(src.indexOf("function publishRankEntry"), src.indexOf("function gameOver"));
+  if (!/kind !== "survival"/.test(pub)) problems.push("publishRankEntry não barra kind≠survival antes do submitRun");
+  if (/Cloud\.pushScore/.test(src)) problems.push("game.js ainda chama Cloud.pushScore");
+  if (problems.length) problems.forEach((m) => fail("E3-SC4/5/6 jogo: " + m));
+  else ok("E3-SC4/5/6 (jogo): " + reasons.length + " respostas com o texto certo e runId zerado só em resposta definitiva; sem runId não envia; snapshot guarda/restaura runId; História só local");
+} catch (err) {
+  fail("E3-SC4/5/6 jogo: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)

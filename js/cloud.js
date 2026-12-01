@@ -1,12 +1,36 @@
 const Cloud = (() => {
   const URL = "https://sncenrdjoxbbzvlxyrcj.supabase.co";
   const KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNuY2VucmRqb3hiYnp2bHh5cmNqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5NDQ4NjEsImV4cCI6MjEwNzUyMDg2MX0.K1sYHW0yhqemlCnf_QcmjIlWSiN9bTCRVT6WfCMLuqQ";
+  const CLIENT = "web-e3";
+  const PENDING_KEY = "nave-cloud-pending-v1";
+  const RUN_TTL_MS = 12 * 3600 * 1000;
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  // Recusas que encerram a partida no servidor (ou já encerrada): o jogo zera o runId.
+  const FINAL_REASONS = [
+    "run_invalid",
+    "run_used",
+    "run_expired",
+    "too_fast",
+    "time_mismatch",
+    "wave_implausible",
+    "score_implausible",
+    "input_invalid",
+    "rejected",
+  ];
   let timer = 0;
   let coopOnline = null;
   let coopProbeInterval = 0;
   let coopListener = null;
+  const runExpiry = {};
 
-  function headers(extra) {
+  if (typeof Auth !== "undefined") Auth.configure(URL, KEY);
+
+  function configured() {
+    return KEY.indexOf("PENDING") !== 0 && typeof Auth !== "undefined" && typeof fetch === "function";
+  }
+
+  /** Só para leitura pública (get_leaderboard): apikey + Bearer anon. */
+  function anonHeaders(extra) {
     return Object.assign(
       {
         apikey: KEY,
@@ -21,28 +45,52 @@ const Cloud = (() => {
     return id === "dardo" || id === "bastiao" ? id : "lanca";
   }
 
-  function pilotIdFromSave(data) {
-    return data && data.pilotId ? String(data.pilotId) : "";
+  function isRunId(id) {
+    return UUID_RE.test(String(id || ""));
   }
 
-  function boardKey(row) {
-    const pid = String(row.pilot_id || row.pilotId || "")
-      .trim()
-      .toLowerCase();
-    if (pid) return "id:" + pid;
-    const name = String(row.name || "ANÔNIMO")
-      .trim()
-      .slice(0, 16)
-      .toLowerCase();
-    return "name:" + name;
+  /**
+   * Chamada autenticada (Bearer do usuário). Com 401/403 renova o token 1x e repete.
+   * Resolve { kind: "ok", res } | { kind: "auth", status } | { kind: "http", status } | { kind: "network" }.
+   */
+  function authedFetch(path, init) {
+    if (!configured()) return Promise.resolve({ kind: "network" });
+    const send = (s) =>
+      fetch(URL + path, Object.assign({}, init, { headers: Auth.authHeaders(s, init && init.headers) }));
+    return Auth.ensureSession()
+      .then((s) => {
+        if (!s) return { kind: "network" };
+        return send(s).then((res) => {
+          if (res.status !== 401 && res.status !== 403) return { kind: res.ok ? "ok" : "http", res, status: res.status };
+          return Auth.ensureSession({ forceRefresh: true }).then((s2) => {
+            if (!s2) return { kind: "auth", status: res.status };
+            return send(s2).then((res2) => {
+              if (res2.status === 401 || res2.status === 403) return { kind: "auth", status: res2.status };
+              return { kind: res2.ok ? "ok" : "http", res: res2, status: res2.status };
+            });
+          });
+        });
+      })
+      .catch(() => ({ kind: "network" }));
   }
 
-  function pilotBody(data) {
+  function rpc(name, args) {
+    return authedFetch("/rest/v1/rpc/" + name, { method: "POST", body: JSON.stringify(args || {}) }).then((r) => {
+      if (r.kind !== "ok") return r;
+      return r.res
+        .json()
+        .then((body) => ({ kind: "json", body }))
+        .catch(() => ({ kind: "network" }));
+    });
+  }
+
+  function pilotBody(data, uid) {
     const story = data.story || {};
-    const id = pilotIdFromSave(data);
+    const name = typeof Save.normalizeName === "function" ? Save.normalizeName(data.name) : null;
+    if (!uid || !name) return null;
     return {
-      id,
-      name: String(data.name || "").trim().slice(0, 16),
+      id: uid,
+      name,
       ship_id: shipId(data.shipId),
       next_stage: Math.max(1, Math.min(8, story.nextStage | 0 || 1)),
       campaign_score: Math.max(0, story.campaignScore | 0),
@@ -52,33 +100,40 @@ const Cloud = (() => {
     };
   }
 
+  /** Sobe o perfil do piloto na linha do próprio uid (RLS: só o dono escreve). */
   function sync() {
-    if (KEY.indexOf("PENDING") === 0) return;
+    if (!configured()) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
-      const data = Save.load();
-      const body = pilotBody(data);
-      if (!body.id) return;
-      fetch(URL + "/rest/v1/pilots?on_conflict=id", {
-        method: "POST",
-        headers: headers({ Prefer: "resolution=merge-duplicates,return=minimal" }),
-        body: JSON.stringify(body),
-      }).catch(() => {});
+      Auth.ensureSession()
+        .then((s) => {
+          if (!s) return null;
+          const body = pilotBody(Save.load(), s.uid);
+          if (!body) return null;
+          return authedFetch("/rest/v1/pilots?on_conflict=id", {
+            method: "POST",
+            headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+            body: JSON.stringify(body),
+          });
+        })
+        .catch(() => {});
     }, 400);
   }
 
   function pull() {
-    if (KEY.indexOf("PENDING") === 0) return Promise.resolve(null);
-    const data = Save.load();
-    const pid = pilotIdFromSave(data);
-    if (!pid) return Promise.resolve(null);
-    return fetch(URL + "/rest/v1/pilots?id=eq." + encodeURIComponent(pid) + "&select=*", {
-      headers: headers(),
-    })
-      .then((res) => (res.ok ? res.json() : null))
+    if (!configured()) return Promise.resolve(null);
+    return Auth.ensureSession()
+      .then((s) => {
+        if (!s) return null;
+        return authedFetch("/rest/v1/pilots?id=eq." + encodeURIComponent(s.uid) + "&select=*", { method: "GET" }).then(
+          (r) => (r.kind === "ok" ? r.res.json() : null)
+        );
+      })
       .then((rows) => {
-        const row = rows && rows[0];
+        if (!rows) return null;
+        const row = rows[0];
         if (!row) {
+          // primeira sessão desta conta: o progresso local vai para a linha nova (id = uid)
           sync();
           return null;
         }
@@ -104,132 +159,131 @@ const Cloud = (() => {
       .catch(() => null);
   }
 
-  const MAX_CLOUD_SCORE = 500000000;
-
-  function parseIntFromExtra(extra, re) {
-    const m = String(extra || "").match(re);
-    if (!m) return 0;
-    const n = parseInt(m[1], 10);
-    return Number.isFinite(n) && n > 0 ? n : 0;
-  }
-
-  function validateScorePush(kind, entry) {
-    const scoreVal = Math.max(0, entry.score | 0);
-    const extra = String(entry.extra || "").trim();
-    if (scoreVal > MAX_CLOUD_SCORE) return { ok: false, reason: "cap" };
-    if (kind === "survival") {
-      const wave = parseIntFromExtra(extra, /onda\s*(\d+)/i);
-      if (wave > 0) {
-        const cap = Math.max(800000, wave * 12000000);
-        if (scoreVal > cap) return { ok: false, reason: "plausible" };
-      }
-    }
-    if (kind === "story") {
-      const low = extra.toLowerCase();
-      if (low.indexOf("fase") === 0) {
-        const stage = parseIntFromExtra(extra, /fase\s*(\d+)/i);
-        if (stage > 0) {
-          const cap = Math.max(2000000, stage * 15000000);
-          if (scoreVal > cap) return { ok: false, reason: "plausible" };
-        }
-      } else if (low === "campanha" && scoreVal > 400000000) {
-        return { ok: false, reason: "plausible" };
-      }
-    }
-    return { ok: true, reason: "ok" };
-  }
-
-  function pushScore(kind, entry) {
-    if (KEY.indexOf("PENDING") === 0) return Promise.resolve({ ok: false, reason: "network" });
-    const data = Save.load();
-    const pilot_id = pilotIdFromSave(data);
-    const name = String(entry.name || data.name || "").trim().slice(0, 16);
-    if (!pilot_id || !name) return Promise.resolve({ ok: false, reason: "missing" });
-    const check = validateScorePush(kind, entry);
-    if (!check.ok) return Promise.resolve(check);
-    const ship = shipId(entry.shipId || data.shipId);
-    const scoreVal = Math.max(0, entry.score | 0);
-    const mode = kind === "story" ? "story" : "survival";
-    const playSeconds = Math.max(
-      0,
-      Math.floor(Number(entry.playSeconds != null ? entry.playSeconds : entry.play_seconds) || 0)
-    );
-    if (typeof ScoreIntegrity === "undefined") {
-      return Promise.resolve({ ok: false, reason: "integrity" });
-    }
-    return ScoreIntegrity.token(mode, scoreVal, playSeconds, pilot_id).then((integrity_token) => {
-      if (!integrity_token) return { ok: false, reason: "integrity" };
-      return fetch(URL + "/rest/v1/scores", {
-        method: "POST",
-        headers: headers({ Prefer: "return=minimal" }),
-        body: JSON.stringify({
-          mode,
-          pilot_id,
-          name,
-          score: scoreVal,
-          extra: String(entry.extra || "").slice(0, 40),
-          ship_id: ship,
-          play_seconds: playSeconds,
-          integrity_token,
-        }),
+  /** Abre uma partida de Sobrevivência no servidor. Resolve o run_id ou null (a partida roda igual, só não vale ranking). */
+  function startRun(ship) {
+    if (!configured()) return Promise.resolve(null);
+    return rpc("start_run", { p_ship: shipId(ship), p_client: CLIENT })
+      .then((r) => {
+        const body = r.kind === "json" ? r.body : null;
+        if (!body || body.ok !== true || !isRunId(body.run_id)) return null;
+        const until = Date.parse(body.expires_at);
+        runExpiry[body.run_id] = Number.isFinite(until) ? until : Date.now() + RUN_TTL_MS;
+        return body.run_id;
       })
-        .then((res) => {
-          if (res.ok) return { ok: true, reason: "ok" };
-          if (res.status === 400 || res.status === 409 || res.status === 422) return { ok: false, reason: "rejected" };
-          return { ok: false, reason: "network" };
-        })
-        .catch(() => ({ ok: false, reason: "network" }));
+      .catch(() => null);
+  }
+
+  function readPending() {
+    try {
+      const list = JSON.parse(localStorage.getItem(PENDING_KEY) || "[]");
+      return Array.isArray(list) ? list.filter((p) => p && isRunId(p.runId) && p.payload) : [];
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function writePending(list) {
+    try {
+      if (list.length) localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-5)));
+      else localStorage.removeItem(PENDING_KEY);
+    } catch (err) {}
+  }
+
+  function keepPending(runId, payload) {
+    const list = readPending().filter((p) => p.runId !== runId);
+    list.push({ runId, payload, until: runExpiry[runId] || Date.now() + RUN_TTL_MS });
+    writePending(list);
+  }
+
+  function dropPending(runId) {
+    writePending(readPending().filter((p) => p.runId !== runId));
+  }
+
+  function sendScore(payload) {
+    return rpc("submit_score", payload).then((r) => {
+      if (r.kind === "json") {
+        const body = r.body || {};
+        if (body.ok === true) return { ok: true, reason: "ok", name: body.name, final: true };
+        const reason = String(body.reason || "rejected");
+        return { ok: false, reason, final: FINAL_REASONS.indexOf(reason) >= 0 };
+      }
+      if (r.kind === "http" && r.status >= 400 && r.status < 500) return { ok: false, reason: "rejected", final: true };
+      return { ok: false, reason: "network", final: false, retry: r.kind !== "auth" };
     });
   }
 
-  function dedupeScores(rows) {
-    const best = new Map();
-    (rows || []).forEach((row) => {
-      const name = String(row.name || "ANÔNIMO").slice(0, 16);
-      const key = boardKey(row);
-      const entry = {
-        pilotId: row.pilot_id || "",
-        name,
-        score: row.score | 0,
-        extra: row.extra || "",
-        shipId: row.ship_id,
-      };
-      const cur = best.get(key);
-      if (!cur || entry.score > cur.score) best.set(key, entry);
-    });
-    return Array.from(best.values())
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 10);
+  /**
+   * Envia o resultado de uma partida aberta com startRun. Quem decide é o servidor (submit_score).
+   * entry = { name, score, wave, playSeconds }. Resolve { ok, reason, final } (final = zerar o runId).
+   */
+  function submitRun(runId, entry) {
+    if (!isRunId(runId)) return Promise.resolve({ ok: false, reason: "no_run", final: true });
+    const name = Save.normalizeName(entry && entry.name);
+    if (!name) return Promise.resolve({ ok: false, reason: "name_invalid", final: false });
+    if (!configured()) return Promise.resolve({ ok: false, reason: "network", final: false });
+    const payload = {
+      p_run_id: runId,
+      p_name: name,
+      p_score: Math.max(0, Math.floor(Number(entry.score) || 0)),
+      p_wave: Math.max(1, Math.floor(Number(entry.wave) || 1)),
+      p_play_seconds: Math.max(0, Math.floor(Number(entry.playSeconds) || 0)),
+    };
+    return sendScore(payload)
+      .then((r) => {
+        if (r.retry) keepPending(runId, payload);
+        else dropPending(runId);
+        return { ok: r.ok, reason: r.reason, final: r.final };
+      })
+      .catch(() => ({ ok: false, reason: "network", final: false }));
   }
 
-  function board(mode) {
-    const query =
-      "/rest/v1/scores?mode=eq." +
-      mode +
-      "&select=pilot_id,name,score,extra,ship_id&order=score.desc&limit=40";
-    return fetch(URL + query, { headers: headers() })
-      .then((res) => {
-        if (!res.ok) return { ok: false, rows: [] };
-        return res.json().then((rows) => ({ ok: true, rows: rows || [] }));
-      })
-      .then((pack) =>
-        pack.ok
-          ? { ok: true, list: dedupeScores(pack.rows) }
-          : { ok: false, list: [] }
+  /** No boot: reenvia 1x o que ficou sem rede, se a partida ainda estiver no prazo. */
+  function flushPending() {
+    const list = readPending();
+    if (!list.length || !configured()) return Promise.resolve([]);
+    writePending([]);
+    const now = Date.now();
+    return Promise.all(
+      list.map((p) =>
+        Number(p.until) > now
+          ? sendScore(p.payload)
+              .then((r) => ({ runId: p.runId, ok: r.ok, reason: r.reason }))
+              .catch(() => ({ runId: p.runId, ok: false, reason: "network" }))
+          : Promise.resolve({ runId: p.runId, ok: false, reason: "run_expired" })
       )
+    );
+  }
+
+  function boardRow(row) {
+    return {
+      pos: row.pos | 0,
+      name: String(row.name || "ANÔNIMO").slice(0, 16),
+      score: row.score | 0,
+      extra: String(row.wave || row.extra || ""),
+      shipId: shipId(row.ship_id),
+      pilotTag: /^[0-9A-F]{4}$/.test(String(row.pilot_tag || "")) ? row.pilot_tag : "",
+      verified: row.verified !== false,
+    };
+  }
+
+  /** Top 10 global (o servidor já deduplica por piloto). */
+  function board() {
+    return fetch(URL + "/rest/v1/rpc/get_leaderboard", {
+      method: "POST",
+      headers: anonHeaders(),
+      body: JSON.stringify({ p_limit: 10 }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((rows) => (Array.isArray(rows) ? { ok: true, list: rows.map(boardRow) } : { ok: false, list: [] }))
       .catch(() => ({ ok: false, list: [] }));
   }
 
+  /** Só Sobrevivência vai para a nuvem; a História fica no ranking local. */
   function boards() {
-    if (KEY.indexOf("PENDING") === 0) return Promise.resolve({ ok: false, survival: [], story: [] });
-    if (typeof Features === "undefined" || !Features.on("story")) {
-      return board("survival").then((one) => ({ ok: one.ok, survival: one.list, story: [] }));
+    if (KEY.indexOf("PENDING") === 0 || typeof fetch !== "function") {
+      return Promise.resolve({ ok: false, survival: [], story: [] });
     }
-    return Promise.all([board("survival"), board("story")]).then((pair) => ({
-      ok: pair[0].ok && pair[1].ok,
-      survival: pair[0].list,
-      story: pair[1].list,
-    }));
+    return board().then((one) => ({ ok: one.ok, survival: one.list, story: [] }));
   }
 
   function probeCoopServer() {
@@ -237,9 +291,9 @@ const Cloud = (() => {
       coopOnline = false;
       return Promise.resolve(false);
     }
-    return fetch(URL + "/rest/v1/scores?select=id&limit=1", {
+    return fetch(URL + "/rest/v1/rpc/get_leaderboard?p_limit=1", {
       method: "GET",
-      headers: headers(),
+      headers: anonHeaders(),
     })
       .then((res) => {
         const ok = res.ok;
@@ -328,7 +382,9 @@ const Cloud = (() => {
   return {
     sync,
     pull,
-    pushScore,
+    startRun,
+    submitRun,
+    flushPending,
     boards,
     url: () => URL,
     key: () => KEY,
