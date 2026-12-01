@@ -1,7 +1,7 @@
 {
-  "_doc": "Linha de base do último bump local do CACHE (v72), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
-  "base": "v72",
-  "cache": 72,
+  "_doc": "Linha de base do último bump local do CACHE (v73), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
+  "base": "v73",
+  "cache": 73,
   "published": {
     "site": "https://caua-maia.github.io/Nave_Space/",
     "branch": "stage-2",
@@ -12,8 +12,8 @@
   },
   "files": {
     "js/features.js": {
-      "v": 1,
-      "sha256": "75f30f864214f73bd36fc13f16377290d2fa9f29848cdf0e32c542bdc84d3399"
+      "v": 2,
+      "sha256": "8782eedfcced855b00e41832978d3cdea2d50d9d0523cd6746b61e5676554840"
     },
     "js/audio.js": {
       "v": 39,
@@ -88,8 +88,8 @@
       "sha256": "4c35346d25b0dfee7e1a490761a23dbc3dd0585a4bb9b1ef646f5e6664156501"
     },
     "js/game/game-ui.js": {
-      "v": 2,
-      "sha256": "d0f319d0aaa0ccb3a909757af777663def9d33d06d95456ebcbf51dfb82111c5"
+      "v": 3,
+      "sha256": "1b1c778cfe2eac3ef137b03c83b9712837198064f292d5cd0c741c0624292c14"
     },
     "js/game/game-hud.js": {
       "v": 3,
