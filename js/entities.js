@@ -534,6 +534,12 @@ function megaBeamDamage(ship, amount) {
 
 /** Teto de vida do kamikaze (s): garante remoção mesmo se o alvo ficar inalcançável. */
 const KAMIKAZE_MAX_LIFE = 10;
+/** Raio da explosão do kamikaze, em unidades do mundo (px do canvas, já com DPR), igual ao anel desenhado. */
+const KAMIKAZE_BLAST_R = 56;
+/** Dano da explosão em área (passa pelo strike/hurt normal: respeita i-frames, escudo e perks). */
+const KAMIKAZE_BLAST_DMG = 28;
+/** Aviso (anel piscando) entre chegar no ponto e explodir, em segundos. */
+const KAMIKAZE_ARM_TIME = 0.35;
 
 class BossDrone {
   constructor(x, y, kind, target) {
@@ -556,6 +562,9 @@ class BossDrone {
       this.r = 10;
       this.speed = 80;
       this.color = "#ff3355";
+      /** < 0: em voo; >= 0: parado no ponto, contando o aviso até explodir. */
+      this.armLeft = -1;
+      this.detonated = false;
       this.lockedX = target && Number.isFinite(target.x) ? target.x : x;
       this.lockedY = target && Number.isFinite(target.y) ? target.y : y;
     }
@@ -608,8 +617,17 @@ class BossDrone {
       if (d < 22) this.deliverRepair(spot);
       return;
     }
-    // Kamikaze: voa em linha reta até o ponto travado e detona ao chegar.
+    // Kamikaze: voa em linha reta até o ponto travado, pisca o aviso e explode em área.
     // Sem wrap: ele nasce fora da tela (x = w + 50) e o wrap o teleportava para a borda oposta.
+    if (this.armLeft >= 0) {
+      this.armLeft -= dt;
+      if (this.armLeft <= 0) {
+        this.armLeft = 0;
+        this.detonated = true;
+        this.spent = true;
+      }
+      return;
+    }
     if (this.t >= KAMIKAZE_MAX_LIFE) {
       this.spent = true;
       return;
@@ -622,13 +640,37 @@ class BossDrone {
     if (d <= stepLen) {
       this.x = this.lockedX;
       this.y = this.lockedY;
-      this.spent = true;
+      this.armLeft = KAMIKAZE_ARM_TIME;
       return;
     }
     this.x += (dx / d) * stepLen;
     this.y += (dy / d) * stepLen;
   }
+  /** Nave dentro da explosão (anel de raio KAMIKAZE_BLAST_R encostando no casco). */
+  blastHits(ship) {
+    if (!ship || ship.hp <= 0) return false;
+    const rr = KAMIKAZE_BLAST_R + (ship.r || 0);
+    return dist2(this, ship) < rr * rr;
+  }
   draw(ctx) {
+    if (this.kind === "kamikaze" && this.armLeft >= 0) {
+      const k = 1 - this.armLeft / KAMIKAZE_ARM_TIME;
+      const blink = ((this.armLeft * 20) | 0) % 2 === 0;
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.globalAlpha = 0.12 + 0.2 * k;
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, KAMIKAZE_BLAST_R * k, 0, TAU);
+      ctx.fill();
+      ctx.globalAlpha = blink ? 0.95 : 0.35;
+      ctx.strokeStyle = this.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, KAMIKAZE_BLAST_R, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.strokeStyle = this.color;

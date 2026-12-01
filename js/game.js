@@ -1792,6 +1792,29 @@
     }
   }
 
+  /** Tira da cena os drones gastos: reparo entregue cura; kamikaze que terminou o aviso explode em área; o que expirou só apaga. */
+  function resolveSpentDrones() {
+    for (let di = bossDrones.length - 1; di >= 0; di--) {
+      const dr = bossDrones[di];
+      if (!dr.spent) continue;
+      if (dr.kind === "repair" && dr.delivered) {
+        burst(dr.x, dr.y, "#7dff9a", 16, 240);
+        AudioFx.heal();
+      } else if (dr.kind === "kamikaze" && dr.detonated) {
+        burst(dr.x, dr.y, "#ff3355", 22, 300);
+        burst(dr.x, dr.y, "#ffd27a", 10, 180);
+        AudioFx.explode(2);
+        const ships = linkHost() && remote ? [player, remote] : [player];
+        ships.forEach((ship) => {
+          if (dr.blastHits(ship)) strike(ship, KAMIKAZE_BLAST_DMG);
+        });
+      } else if (dr.kind === "kamikaze") {
+        burst(dr.x, dr.y, "#8a5560", 6, 110);
+      }
+      bossDrones.splice(di, 1);
+    }
+  }
+
   function grantPower(ship, power) {
     if (power.type === "rapid") {
       ship.rapid = 6;
@@ -1909,18 +1932,7 @@
     bosses.forEach((b) => b.update(dt, w, h, pilotTarget(b), bullets));
     tickMegaBossEncounter(dt);
     bossDrones.forEach((d) => d.update(dt, w, h, player, megaBoss));
-    for (let di = bossDrones.length - 1; di >= 0; di--) {
-      const dr = bossDrones[di];
-      if (!dr.spent) continue;
-      if (dr.kind === "repair" && dr.delivered) {
-        burst(dr.x, dr.y, "#7dff9a", 16, 240);
-        AudioFx.heal();
-      } else if (dr.kind === "kamikaze") {
-        burst(dr.x, dr.y, "#ff3355", 14, 240);
-        AudioFx.explode(2);
-      }
-      bossDrones.splice(di, 1);
-    }
+    resolveSpentDrones();
     steerLancaHomingBullets(dt);
     bullets.forEach((b) => b.update(dt, w, h));
     heartShots.forEach((h) => h.update(dt));

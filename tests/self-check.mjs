@@ -580,6 +580,80 @@ try {
   fail("T12 mega x clássico: " + (err.message || String(err)));
 }
 
+/** Extrai o texto de uma função interna de js/game.js para rodar com stubs no vm (comportamento real). */
+function gameFnSource(name) {
+  const game = readText("js/game.js");
+  const m = game.match(new RegExp("  function " + name + "\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}\\n"));
+  if (!m) throw new Error("Não achei a função " + name + " em js/game.js");
+  return m[0];
+}
+
+// T14 (B-1): kamikaze detona com aviso (telegraph) e dano em área, pelo caminho de dano normal (strike/hurt)
+try {
+  const strikeSrc = gameFnSource("strike");
+  const resolveSrc = gameFnSource("resolveSpentDrones");
+  const scenario = (offset, prep) => {
+    const ctx = freshGameContext();
+    Object.assign(ctx, { combo: 0, comboTime: 0, shake: 0, remote: null, bursts: [] });
+    const r = vm.runInContext(
+      `(() => {
+        const W = 1920, H = 1080, dt = 1 / 60;
+        const linkHost = () => false;
+        const rumble = () => {};
+        const comboTimerMax = () => 3;
+        const burst = (x, y, color) => { bursts.push(color); };
+        ${strikeSrc}
+        ${resolveSrc}
+        const LX = 600, LY = 500;
+        player = new Player(LX + ${offset}, LY, "lanca");
+        ${prep}
+        const hp0 = player.hp, shield0 = player.shield;
+        bossDrones = [new BossDrone(LX + 300, LY, "kamikaze", { x: LX, y: LY })];
+        const dr = bossDrones[0];
+        let arrivedAt = -1, goneAt = -1, hpAtArrival = -1, armedDrawn = false;
+        for (let i = 1; i <= 60 * 12 && goneAt < 0; i++) {
+          bossDrones.forEach((d) => d.update(dt, W, H, player, null));
+          if (arrivedAt < 0 && dr.x === LX && dr.y === LY) { arrivedAt = i * dt; hpAtArrival = player.hp; }
+          resolveSpentDrones();
+          if (arrivedAt >= 0 && bossDrones.length && dr.armLeft > 0) armedDrawn = true;
+          if (!bossDrones.length) goneAt = i * dt;
+        }
+        const perks = shipPerks("lanca");
+        const expected = (typeof KAMIKAZE_BLAST_DMG !== "undefined" ? KAMIKAZE_BLAST_DMG : -1) * (perks.hullDmgMul || 1) * (perks.incomingDmgMul || 1);
+        return JSON.stringify({ hp0, hp: player.hp, shield0, shield: player.shield, arrivedAt, goneAt, hpAtArrival, armedDrawn,
+          expected, R: typeof KAMIKAZE_BLAST_R !== "undefined" ? KAMIKAZE_BLAST_R : null, r: player.r, bursts });
+      })()`,
+      ctx
+    );
+    return JSON.parse(r);
+  };
+  const inside = scenario(40, "");
+  const outside = scenario(56 + 14 + 10 + 20, "");
+  const iframes = scenario(40, "player.iframes = 30;");
+  const shielded = scenario(40, "player.shield = 5;");
+  const problems = [];
+  if (inside.arrivedAt < 0 || inside.goneAt < 0) problems.push("kamikaze não chegou/saiu de cena " + JSON.stringify(inside));
+  else {
+    const tele = inside.goneAt - inside.arrivedAt;
+    if (!inside.armedDrawn || tele < 0.25 || tele > 0.6) problems.push("sem aviso antes da detonação (telegraph " + tele.toFixed(2) + " s)");
+    if (inside.hpAtArrival !== inside.hp0) problems.push("dano antes do fim do aviso");
+  }
+  if (!(inside.R >= 50 && inside.R <= 60)) problems.push("raio fora de 50–60 px: " + inside.R);
+  if (!(Math.abs(inside.hp0 - inside.hp - inside.expected) <= 1e-6))
+    problems.push("jogador dentro do raio deveria perder " + inside.expected + " HP, perdeu " + (inside.hp0 - inside.hp));
+  if (outside.hp !== outside.hp0) problems.push("jogador fora do raio perdeu HP (" + (outside.hp0 - outside.hp) + ")");
+  if (iframes.hp !== iframes.hp0) problems.push("dano em área ignorou i-frames");
+  if (shielded.hp !== shielded.hp0 || !(shielded.shield < shielded.shield0)) problems.push("escudo não absorveu a detonação como no dano normal");
+  if (problems.length) problems.forEach((m) => fail("Kamikaze: " + m));
+  else
+    ok(
+      "Kamikaze: aviso de " + (inside.goneAt - inside.arrivedAt).toFixed(2) + " s e explosão em raio " + inside.R +
+        " px (" + inside.expected + " HP dentro, 0 fora; respeita i-frames e escudo)"
+    );
+} catch (err) {
+  fail("T14 kamikaze em área: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
