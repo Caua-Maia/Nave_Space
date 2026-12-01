@@ -89,6 +89,10 @@ function megaBodyRadius(mega) {
   return mega.r * 0.85;
 }
 
+function telegraphLineScale(dpr) {
+  return Math.max(1, 0.85 * (dpr || 1));
+}
+
 
 /** ~80 ms: shotgun do Bastião só aplica 1 hit por vital por janela. */
 const VITAL_HIT_IFRAMES = 0.08;
@@ -609,8 +613,34 @@ const KAMIKAZE_MAX_LIFE = 10;
 const KAMIKAZE_BLAST_R = 56;
 /** Dano da explosão em área (passa pelo strike/hurt normal: respeita i-frames, escudo e perks). */
 const KAMIKAZE_BLAST_DMG = 24;
-/** Aviso (anel piscando) entre chegar no ponto e explodir, em segundos. */
+/** Aviso (faixas + anel convergente) entre chegar no ponto e explodir, em segundos. */
 const KAMIKAZE_ARM_TIME = 0.7;
+
+const KAMI_STRIPE_TILE = 12;
+let _kamiStripeTile = null;
+function kamiStripeTile() {
+  if (_kamiStripeTile) return _kamiStripeTile;
+  const tile = (typeof document !== "undefined" && document.createElement)
+    ? document.createElement("canvas")
+    : null;
+  if (!tile) return null;
+  const s = KAMI_STRIPE_TILE;
+  tile.width = tile.height = s;
+  const g = tile.getContext("2d");
+  // Diagonais a 45°, período 12 px, faixa 6 px (o fundo do tile é transparente).
+  g.strokeStyle = "#ff3355";
+  g.lineWidth = 6;
+  g.lineCap = "butt";
+  g.beginPath();
+  for (let i = -s; i <= s * 2; i += s) {
+    g.moveTo(i, 0);
+    g.lineTo(i + s, s);
+  }
+  g.stroke();
+  _kamiStripeTile = tile;
+  return tile;
+}
+
 
 /**
  * Anel de choque de uma explosão em área: cresce rápido até o raio real de dano, segura e some.
@@ -811,35 +841,79 @@ class BossDrone {
     ctx.stroke();
     ctx.restore();
   }
-  /** Aviso: disco crescendo até o raio real e anel do raio piscando, com contorno escuro para contraste. */
-  drawArming(ctx) {
-    const k = 1 - this.armLeft / KAMIKAZE_ARM_TIME;
-    const blink = ((this.armLeft * 12) | 0) % 2 === 0;
+  /** Opção B: disco com faixas diagonais, anel branco fixo em r=56 e anel convergente 89,6→56. */
+  drawArming(ctx, dpr = 1, reduced = false) {
+    const R = KAMIKAZE_BLAST_R;
+    const ARM = KAMIKAZE_ARM_TIME;
+    const e = Math.min(ARM, Math.max(0, ARM - this.armLeft));
+    const k = e / ARM;
+    const m = telegraphLineScale(dpr);
+    const kq = Math.min(4, Math.floor(e / (ARM / 4)) + 1);
+    const redAlpha = reduced ? [0.3, 0.43, 0.55, 0.65][kq - 1] : 0.3 + 0.35 * k;
+    const convR = R * (1 + 0.6 * (1 - k));
     ctx.save();
     ctx.translate(this.x, this.y);
-    ctx.globalAlpha = 0.14 + 0.24 * k;
-    ctx.fillStyle = this.color;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.lineCap = "butt";
+    // 1–2 faixas no disco r=56 (escuras + vermelhas intercaladas via pattern)
+    ctx.save();
     ctx.beginPath();
-    ctx.arc(0, 0, KAMIKAZE_BLAST_R * k, 0, TAU);
-    ctx.fill();
-    ctx.globalAlpha = 0.6;
+    ctx.arc(0, 0, R, 0, TAU);
+    ctx.clip();
+    ctx.globalAlpha = reduced ? 0.55 : 0.45;
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(-R, -R, 2 * R, 2 * R);
+    const tile = kamiStripeTile();
+    if (tile) {
+      const pat = ctx.createPattern(tile, "repeat");
+      if (pat) {
+        ctx.globalAlpha = redAlpha;
+        ctx.fillStyle = pat;
+        ctx.fillRect(-R, -R, 2 * R, 2 * R);
+      }
+    } else {
+      ctx.globalAlpha = redAlpha;
+      ctx.fillStyle = "#ff3355";
+      ctx.fillRect(-R, -R, 2 * R, 2 * R);
+    }
+    ctx.restore();
+    // 3–4 anel estático em r=56
+    ctx.globalAlpha = 0.85;
     ctx.strokeStyle = "#000000";
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 6 * m;
     ctx.beginPath();
-    ctx.arc(0, 0, KAMIKAZE_BLAST_R, 0, TAU);
+    ctx.arc(0, 0, R, 0, TAU);
     ctx.stroke();
-    ctx.globalAlpha = blink ? 1 : 0.55;
-    ctx.strokeStyle = blink ? "#ffffff" : this.color;
-    ctx.lineWidth = 2.5;
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 3 * m;
     ctx.beginPath();
-    ctx.arc(0, 0, KAMIKAZE_BLAST_R, 0, TAU);
+    ctx.arc(0, 0, R, 0, TAU);
     ctx.stroke();
+    // 5–6 anel convergente (89,6 → 56), só enquanto r > 57; ausente em reduced-motion
+    if (!reduced && convR > 57) {
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 7 * m;
+      ctx.beginPath();
+      ctx.arc(0, 0, convR, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = 0.45 + 0.55 * k;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 4 * m;
+      ctx.beginPath();
+      ctx.arc(0, 0, convR, 0, TAU);
+      ctx.stroke();
+    }
     ctx.restore();
   }
   draw(ctx) {
     if (this.kind === "kamikaze" && !this.spent) {
-      if (this.armLeft >= 0) this.drawArming(ctx);
-      else this.drawTargetMarker(ctx);
+      if (this.armLeft >= 0) {
+        const dpr = typeof window !== "undefined" && window.GameDpr ? window.GameDpr : 1;
+        const reduced = typeof window !== "undefined" && !!window.GameReducedMotion;
+        this.drawArming(ctx, dpr, reduced);
+      } else this.drawTargetMarker(ctx);
     }
     ctx.save();
     ctx.translate(this.x, this.y);

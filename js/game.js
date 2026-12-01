@@ -2247,6 +2247,16 @@
     const handheld = typeof Platform !== "undefined" ? Platform.isMobile() : TouchControls.isTouchDevice();
     document.body.classList.toggle("short-screen", !!handheld && box.height < 430);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
+    window.GameDpr = dpr;
+    if (typeof matchMedia === "function" && !window._kamiReduceMq) {
+      window._kamiReduceMq = matchMedia("(prefers-reduced-motion: reduce)");
+      const syncReduce = () => {
+        window.GameReducedMotion = !!window._kamiReduceMq.matches;
+      };
+      syncReduce();
+      if (window._kamiReduceMq.addEventListener) window._kamiReduceMq.addEventListener("change", syncReduce);
+      else if (window._kamiReduceMq.addListener) window._kamiReduceMq.addListener(syncReduce);
+    }
     const nw = Math.max(1, Math.floor(box.width * dpr));
     const nh = Math.max(1, Math.floor(box.height * dpr));
     if (canvas.width === nw && canvas.height === nh) return;
