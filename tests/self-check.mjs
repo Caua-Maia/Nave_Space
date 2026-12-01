@@ -2268,6 +2268,37 @@ try {
   fail("E3-BR1 start_run 4xx: " + (err.message || String(err)));
 }
 
+// E3-BR4/S2: publishRankEntry devolve reason; depois de rate_limit, o 2º clique em menos de 4 s não reenvia e pede para esperar
+try {
+  const problems = [];
+  const fake = fakeSupabase({ submitPlan: [{ ok: false, reason: "rate_limit" }, { ok: true }] });
+  const g = bootGame({
+    storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Ana" }) },
+    fetchImpl: fake.handler,
+  });
+  g.click("btn-enter");
+  g.click("btn-survival");
+  g.click("btn-ship-go");
+  await settle();
+  g.k("k.gameOver()");
+  g.ctx.document.getElementById("over-name").value = "Ana";
+  g.click("btn-save-score");
+  await settle();
+  const first = String(g.ctx.document.getElementById("save-msg").textContent);
+  if (!/Muitos envios seguidos/.test(first)) problems.push("1º clique rate_limit: " + first);
+  const n1 = fake.st.submits.length;
+  if (n1 !== 1) problems.push("1º clique deveria enviar 1x (veio " + n1 + ")");
+  g.click("btn-save-score");
+  await settle();
+  const second = String(g.ctx.document.getElementById("save-msg").textContent);
+  if (fake.st.submits.length !== n1) problems.push("2º clique após rate_limit reenviou (submits " + n1 + "→" + fake.st.submits.length + ")");
+  if (!/Aguarde uns segundos/.test(second)) problems.push("2º clique após rate_limit deveria pedir espera: " + second);
+  if (problems.length) problems.forEach((m) => fail("E3-BR4/S2 espera rate_limit: " + m));
+  else ok("E3-BR4/S2: depois de rate_limit, o 2º clique em menos de 4 s não reenvia e mostra 'Aguarde uns segundos'");
+} catch (err) {
+  fail("E3-BR4/S2 espera rate_limit: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));

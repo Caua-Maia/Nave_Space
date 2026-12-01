@@ -940,7 +940,7 @@
 
   /**
    * Grava no ranking local e, só na Sobrevivência com partida aberta no servidor, envia por Cloud.submitRun.
-   * Resolve { where, ok, final }. História/campanha fica só neste aparelho.
+   * Resolve { where, ok, final, reason }. História/campanha fica só neste aparelho.
    */
   function publishRankEntry(msgEl, kind, entry, signature) {
     const who = entry.name || "ANÔNIMO";
@@ -974,7 +974,7 @@
           ? `Registro de ${result.name || who} salvo local e enviado ao ranking global.`
           : `Registro de ${who} salvo neste aparelho. ${cloudRankFailText(result.reason)}`;
         if (samePlay && msgEl) msgEl.textContent = text;
-        return { where: result.ok ? "cloud" : "local-fallback", ok: !!result.ok, final: !!result.final, stale: !samePlay };
+        return { where: result.ok ? "cloud" : "local-fallback", ok: !!result.ok, final: !!result.final, reason: result.reason, stale: !samePlay };
       });
   }
 
