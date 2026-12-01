@@ -6,7 +6,13 @@
  * primeiro paint e é removido do DOM no boot (Features.prune), então não sobra caminho
  * para o modo. Para religar: true aqui e as tags <script> dos módulos em js/modes/.
  */
-window.__FEATURES__ = Object.freeze({ story: false, online: false });
+// Congelado e não reatribuível: o console não religa os modos (window.__FEATURES__ = … / .story = true / defineProperty / delete).
+Object.defineProperty(window, "__FEATURES__", {
+  value: Object.freeze({ story: false, online: false }),
+  writable: false,
+  configurable: false,
+  enumerable: true,
+});
 
 const Features = (() => {
   function on(k) {

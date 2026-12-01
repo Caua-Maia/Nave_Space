@@ -887,7 +887,7 @@ try {
 function featuresContext(flags) {
   const ctx = makeContext();
   let src = readText("js/features.js");
-  if (flags) src = src.replace(/window\.__FEATURES__ = Object\.freeze\(\{[^}]*\}\);/, "window.__FEATURES__ = Object.freeze(" + JSON.stringify(flags) + ");");
+  if (flags) src = src.replace(/value: Object\.freeze\(\{[^}]*\}\)/, "value: Object.freeze(" + JSON.stringify(flags) + ")");
   vm.runInContext(src, ctx, { filename: "js/features.js" });
   return ctx;
 }
@@ -1453,6 +1453,38 @@ try {
   else ok("E2-T10: piloto sem nome → \"" + got + "\"");
 } catch (err) {
   fail("E2-T10 título sem nome: " + (err.message || String(err)));
+}
+
+// E2-T11: window.__FEATURES__ congelado e não reatribuível — não dá pra religar História/online pelo console
+try {
+  const ctx = featuresContext();
+  const d = JSON.parse(
+    vm.runInContext(
+      `(() => {
+        const out = {};
+        const desc = Object.getOwnPropertyDescriptor(window, "__FEATURES__") || {};
+        out.writable = desc.writable; out.configurable = desc.configurable;
+        out.frozen = Object.isFrozen(window.__FEATURES__);
+        try { window.__FEATURES__ = { story: true, online: true }; } catch (e) {}
+        try { window.__FEATURES__.story = true; window.__FEATURES__.online = true; } catch (e) {}
+        try { Object.defineProperty(window, "__FEATURES__", { value: { story: true, online: true } }); } catch (e) {}
+        try { delete window.__FEATURES__; } catch (e) {}
+        out.strictThrows = (() => { try { (function () { "use strict"; window.__FEATURES__ = { story: true }; })(); return false; } catch (e) { return true; } })();
+        out.story = Features.on("story"); out.online = Features.on("online");
+        return JSON.stringify(out);
+      })()`,
+      ctx
+    )
+  );
+  const problems = [];
+  if (d.writable !== false || d.configurable !== false) problems.push("propriedade reatribuível (writable " + d.writable + ", configurable " + d.configurable + ")");
+  if (!d.frozen) problems.push("objeto das flags não congelado");
+  if (!d.strictThrows) problems.push("atribuição em strict mode não lança");
+  if (d.story !== false || d.online !== false) problems.push("flags religadas pelo console: story " + d.story + ", online " + d.online);
+  if (problems.length) problems.forEach((m) => fail("E2-T11 flags travadas: " + m));
+  else ok("E2-T11: window.__FEATURES__ congelado, writable:false e configurable:false; reatribuir/mutar/redefinir/apagar não religa os modos");
+} catch (err) {
+  fail("E2-T11 flags travadas: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
