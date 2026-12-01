@@ -174,6 +174,8 @@ class Bullet {
   reset(x, y, angle, speed, fromPlayer, color, dmg = 16) {
     this.x = x;
     this.y = y;
+    this.px = x;
+    this.py = y;
     this.vx = Math.cos(angle) * speed;
     this.vy = Math.sin(angle) * speed;
     this.r = fromPlayer ? 3.2 : 3.8;
@@ -203,7 +205,16 @@ class Bullet {
     this.py = this.y;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
-    if (this.fromPlayer) wrap(this, w, h, 8);
+    if (this.fromPlayer) {
+      const nx = this.x;
+      const ny = this.y;
+      wrap(this, w, h, 8);
+      // Atravessou a borda: o segmento anterior cruzaria a tela inteira e geraria acerto fantasma.
+      if (this.x !== nx || this.y !== ny) {
+        this.px = this.x;
+        this.py = this.y;
+      }
+    }
   }
   draw(ctx) {
     ctx.save();

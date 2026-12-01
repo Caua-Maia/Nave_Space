@@ -386,6 +386,45 @@ try {
   fail("T7 A1: " + (err.message || String(err)));
 }
 
+// T8 (A5): bala que dá a volta na tela não pode acertar o que está no meio do caminho
+try {
+  const ctx = freshGameContext();
+  const r = vm.runInContext(
+    `(() => {
+      const W = 1920, H = 1080, dt = 1 / 60, R = 34;
+      const out = [];
+      const cases = [
+        { x: W - 3, y: 300, a: 0, tx: W / 2, ty: 300 },
+        { x: 3, y: 500, a: Math.PI, tx: W / 2, ty: 500 },
+        { x: 700, y: 3, a: -Math.PI / 2, tx: 700, ty: H / 2 },
+      ];
+      for (const c of cases) {
+        const b = new Bullet(c.x, c.y, c.a, 640, true, "#fff", 10);
+        let wrapped = false, ghost = false;
+        for (let i = 0; i < 4; i++) {
+          b.update(dt, W, H);
+          if (Math.abs(b.x - c.x) > W / 2 || Math.abs(b.y - c.y) > H / 2) wrapped = true;
+          if (circleHitsBullet(b, c.tx, c.ty, R)) ghost = true;
+        }
+        out.push({ wrapped, ghost });
+      }
+      const sweep = new Bullet(100, 300, 0, 640, true, "#fff", 10);
+      sweep.update(dt, W, H);
+      const realHit = circleHitsBullet(sweep, 105, 300, 1);
+      return JSON.stringify({ out, realHit });
+    })()`,
+    ctx
+  );
+  const d = JSON.parse(r);
+  const ghosts = d.out.filter((c) => c.ghost).length;
+  if (d.out.some((c) => !c.wrapped)) fail("A5: cenário de teste não fez wrap " + JSON.stringify(d.out));
+  else if (ghosts) fail("A5: acerto fantasma no wrap em " + ghosts + " de " + d.out.length + " casos");
+  else if (!d.realHit) fail("A5: varredura normal (sem wrap) deixou de detectar acerto entre frames");
+  else ok("A5: bala que faz wrap não gera acerto fantasma; varredura normal continua funcionando");
+} catch (err) {
+  fail("T8 A5: " + (err.message || String(err)));
+}
+
 if (failed) {
   console.error("\n" + failed + " falha(s)");
   process.exit(1);
