@@ -177,13 +177,6 @@ const GameUi = (() => {
     return `${m}:${String(s).padStart(2, "0")}`;
   }
 
-  function escapeRankText(s) {
-    return String(s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
-  }
-
   function fillRankOl(ol, rows) {
     if (!ol) return;
     ol.textContent = "";
@@ -198,13 +191,13 @@ const GameUi = (() => {
       const ship = api.shipRankLabel(entry.shipId);
       // pilot_tag vem pronto do get_leaderboard; linhas locais não têm tag
       const tag = /^[0-9A-F]{4}$/.test(String(entry.pilotTag || "")) ? entry.pilotTag : "";
-      const who = escapeRankText(entry.name) + (tag ? " #" + tag : "");
+      const who = String(entry.name || "ANÔNIMO") + (tag ? " #" + tag : "");
       const t =
         who +
         " — " +
         entry.score.toLocaleString("pt-BR") +
-        (entry.extra ? " · " + escapeRankText(entry.extra) : "") +
-        (ship ? " · " + escapeRankText(ship) : "") +
+        (entry.extra ? " · " + String(entry.extra) : "") +
+        (ship ? " · " + String(ship) : "") +
         (entry.verified === false ? " · antigo" : "");
       li.textContent = t;
       ol.appendChild(li);

@@ -1402,13 +1402,17 @@ try {
   g.k("GameUi.fillRankOl(__ol, __rows)");
   const lines = made.map((m) => String(m.textContent));
   const problems = [];
-  // fillRankOl já escapava < > & antes do textContent (inalterado): o nome aparece escapado e nunca vira HTML
-  if (!/^&lt;img src=x onerror=alert\(1\)&gt; #A1B2 — /.test(lines[0] || "")) problems.push("linha 1: " + lines[0]);
+  // textContent já é seguro: o nome aparece com < > & literais, sem entidades e sem innerHTML
+  if (!/^<img src=x onerror=alert\(1\)> #A1B2 — /.test(lines[0] || "")) problems.push("linha 1: " + lines[0]);
   if (made.some((m) => m.innerHTML)) problems.push("usou innerHTML");
   if (!/^LEGADO — .*· antigo$/.test(lines[1] || "")) problems.push("linha 2 (verified=false): " + lines[1]);
   if (/#/.test(lines[2] || "")) problems.push("linha local não deveria mostrar tag (a tag agora é a da conta no servidor): " + lines[2]);
+  g.ctx.__amp = [{ name: "A & B > C", score: 1, extra: "onda 1", shipId: "lanca", verified: true }];
+  made.length = 0;
+  g.k("GameUi.fillRankOl(__ol, __amp)");
+  if (!/^A & B > C — /.test(made[0] && made[0].textContent || "")) problems.push("ampersand/maior: " + (made[0] && made[0].textContent));
   if (problems.length) problems.forEach((m) => fail("E3-UI ranking: " + m));
-  else ok("E3-UI: ranking mostra pilot_tag do servidor, selo \"antigo\" em verified=false e nome só como texto");
+  else ok("E3-UI: ranking mostra pilot_tag do servidor, selo \"antigo\" em verified=false e nome só como texto (sem escape HTML)");
 } catch (err) {
   fail("E3-UI ranking: " + (err.message || String(err)));
 }
