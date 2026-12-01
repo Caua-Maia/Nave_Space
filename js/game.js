@@ -840,6 +840,7 @@
     if (els.pilotName) els.pilotName.value = name;
     if (els.overName && !els.overName.value) els.overName.value = name;
     if (els.winName && !els.winName.value) els.winName.value = name;
+    refreshTitle();
     return name;
   }
 
@@ -2688,8 +2689,23 @@
     purgeSurvivalSession();
     if (typeof Cloud !== "undefined") {
       if (featureOn("online") && typeof Net !== "undefined") Cloud.watchCoop(() => syncCoopButton());
-      Cloud.pull().then(() => refreshTitle());
-      if (typeof Cloud.flushPending === "function") Cloud.flushPending().catch(() => {});
+      const pending = typeof Cloud.flushPending === "function" ? Cloud.flushPending() : Promise.resolve([]);
+      Cloud.pull()
+        .then(() => refreshTitle())
+        .then(() => pending)
+        .then((results) => {
+          if (!results || !results.length || !els.storySave) return;
+          const okN = results.filter((r) => r && r.ok).length;
+          const extra =
+            okN === results.length
+              ? "Um resultado pendente foi enviado ao ranking."
+              : okN === 0
+                ? "Não foi possível reenviar um resultado pendente."
+                : "Alguns resultados pendentes foram reenviados.";
+          const cur = String(els.storySave.textContent || "");
+          els.storySave.textContent = cur ? cur + " " + extra : extra;
+        })
+        .catch(() => {});
     }
     syncCoopButton();
     syncPauseSave();

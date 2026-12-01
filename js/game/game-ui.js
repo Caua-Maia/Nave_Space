@@ -87,6 +87,8 @@ const GameUi = (() => {
 
   /** "Conta #XXXX criada." (ou "Conta criada." sem tag) para o piloto que ainda não tem nome. */
   function newAccountText(s) {
+    const uid = typeof Auth !== "undefined" ? Auth.uid() : "";
+    if (!uid) return "";
     const tag = pilotTagOf(s);
     return tag ? `Conta #${tag} criada.` : "Conta criada.";
   }
@@ -154,9 +156,9 @@ const GameUi = (() => {
     if (e.btnContinue) e.btnContinue.classList.toggle("hidden", !(story && sess && sess.mode === "story"));
     if (!e.storySave) return;
     if (!story) {
-      e.storySave.textContent = s.name
-        ? `${s.name}${idHint}`
-        : `${newAccountText(s)} Digite um nome para entrar no ranking.`;
+      if (s.name) e.storySave.textContent = `${s.name}${idHint}`;
+      else if (typeof Auth === "undefined" || !Auth.uid()) e.storySave.textContent = "Jogando offline. Digite um nome para entrar no ranking quando a conexão voltar.";
+      else e.storySave.textContent = `${newAccountText(s)} Digite um nome para entrar no ranking.`;
       return;
     }
     if (sess && sess.mode === "story") {
@@ -167,7 +169,9 @@ const GameUi = (() => {
     } else {
       e.storySave.textContent = s.name
         ? `${s.name}${idHint} · história na fase ${s.story.nextStage} / ${stages} · score campanha ${s.story.campaignScore.toLocaleString("pt-BR")}`
-        : `${newAccountText(s)} Digite um nome para gravar ranking e progresso da história.`;
+        : typeof Auth === "undefined" || !Auth.uid()
+          ? "Jogando offline. Digite um nome para entrar no ranking quando a conexão voltar."
+          : `${newAccountText(s)} Digite um nome para gravar ranking e progresso da história.`;
     }
   }
 
@@ -198,7 +202,7 @@ const GameUi = (() => {
         entry.score.toLocaleString("pt-BR") +
         (entry.extra ? " · " + String(entry.extra) : "") +
         (ship ? " · " + String(ship) : "") +
-        (entry.verified === false ? " · antigo" : "");
+        (entry.verified === false ? " · antigo (antes da verificação)" : "");
       li.textContent = t;
       ol.appendChild(li);
     });
@@ -223,7 +227,12 @@ const GameUi = (() => {
         if (e.rankNote) e.rankNote.textContent = "Nuvem offline — mostrando só este aparelho.";
         return;
       }
-      if (e.rankNote) e.rankNote.textContent = "Top 10 global (melhor score por piloto).";
+      const hasOld = (boards.survival || []).some((row) => row.verified === false);
+      if (e.rankNote) {
+        e.rankNote.textContent = hasOld
+          ? "Top 10 global (melhor score por piloto). “Antigo” é pontuação de antes da verificação."
+          : "Top 10 global (melhor score por piloto).";
+      }
       paint(boards.survival, boards.story);
     });
   }

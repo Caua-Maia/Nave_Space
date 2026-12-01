@@ -1376,8 +1376,13 @@ try {
   const g0 = bootGame({ storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: pid, name: "" }) } });
   const got0 = String(g0.ctx.document.getElementById("story-save").textContent);
   if (got !== want) fail("E2-T10 título sem nome: esperado \"" + want + "\", veio \"" + got + "\"");
-  else if (got0 !== "Conta criada. Digite um nome para entrar no ranking.") fail("E2-T10 sem sessão: veio \"" + got0 + "\"");
-  else ok("E2-T10 (+E3): piloto sem nome → \"" + got + "\" (tag do servidor); sem sessão → \"" + got0 + "\"");
+  else if (got0 !== "Jogando offline. Digite um nome para entrar no ranking quando a conexão voltar.") fail("E2-T10 sem sessão: veio \"" + got0 + "\"");
+  else {
+    g.k("k.commitName && k.commitName('Ana')");
+    const named = String(g.ctx.document.getElementById("story-save").textContent);
+    if (!/^Ana( · conta #)?/.test(named)) fail("E2-T10 commitName deveria atualizar o título, veio \"" + named + "\"");
+    else ok("E2-T10 (+E3): piloto sem nome → \"" + got + "\" (tag do servidor); offline → \"" + got0 + "\"; commitName atualiza o título");
+  }
 } catch (err) {
   fail("E2-T10 título sem nome: " + (err.message || String(err)));
 }
@@ -1405,14 +1410,14 @@ try {
   // textContent já é seguro: o nome aparece com < > & literais, sem entidades e sem innerHTML
   if (!/^<img src=x onerror=alert\(1\)> #A1B2 — /.test(lines[0] || "")) problems.push("linha 1: " + lines[0]);
   if (made.some((m) => m.innerHTML)) problems.push("usou innerHTML");
-  if (!/^LEGADO — .*· antigo$/.test(lines[1] || "")) problems.push("linha 2 (verified=false): " + lines[1]);
+  if (!/^LEGADO — .*· antigo \(antes da verificação\)$/.test(lines[1] || "")) problems.push("linha 2 (verified=false): " + lines[1]);
   if (/#/.test(lines[2] || "")) problems.push("linha local não deveria mostrar tag (a tag agora é a da conta no servidor): " + lines[2]);
   g.ctx.__amp = [{ name: "A & B > C", score: 1, extra: "onda 1", shipId: "lanca", verified: true }];
   made.length = 0;
   g.k("GameUi.fillRankOl(__ol, __amp)");
   if (!/^A & B > C — /.test(made[0] && made[0].textContent || "")) problems.push("ampersand/maior: " + (made[0] && made[0].textContent));
   if (problems.length) problems.forEach((m) => fail("E3-UI ranking: " + m));
-  else ok("E3-UI: ranking mostra pilot_tag do servidor, selo \"antigo\" em verified=false e nome só como texto (sem escape HTML)");
+  else ok("E3-UI: ranking mostra pilot_tag, selo \"antigo (antes da verificação)\" e nome só como texto");
 } catch (err) {
   fail("E3-UI ranking: " + (err.message || String(err)));
 }
@@ -1477,6 +1482,8 @@ try {
   const bad = casos.filter((c, i) => r[i] !== c.out).map((c, i) => JSON.stringify(c.in) + " → " + JSON.stringify(r[casos.indexOf(c)]) + " (esperado " + JSON.stringify(c.out) + ")");
   const setName = vm.runInContext('Save.setName("  Ana   Lúcia ")', ctx);
   if (setName !== "Ana Lúcia") bad.push("Save.setName não normaliza espaços: " + JSON.stringify(setName));
+  const kept = vm.runInContext('Save.setName("<b>"); Save.load().name', ctx);
+  if (kept !== "Ana Lúcia") bad.push("Save.setName deveria recusar nome inválido e manter o anterior: " + JSON.stringify(kept));
   if (bad.length) bad.forEach((m) => fail("E3-SC3 nome: " + m));
   else ok("E3-SC3: normalizador de nome do cliente bate com os " + casos.length + " casos compartilhados (e Save.setName normaliza)");
 } catch (err) {

@@ -168,8 +168,17 @@ const Save = (() => {
 
   function setName(name) {
     const data = load();
-    data.name = Array.from(tidyName(name)).slice(0, 16).join("");
-    write(data);
+    const n = normalizeName(name);
+    if (n != null) {
+      data.name = n;
+      write(data);
+      return n;
+    }
+    if (!tidyName(name)) {
+      data.name = "";
+      write(data);
+      return "";
+    }
     return data.name;
   }
 
