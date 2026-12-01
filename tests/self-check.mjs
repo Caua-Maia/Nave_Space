@@ -580,6 +580,39 @@ try {
   fail("T12 mega x clássico: " + (err.message || String(err)));
 }
 
+// T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
+try {
+  const base = JSON.parse(readText("tests/asset-versions.json"));
+  const sha = (txt) => hexSha256(txt.replace(/\r\n/g, "\n"));
+  const tags = [...indexHtml.matchAll(/<script\s+[^>]*src="([^"?]+)\?v=(\d+)"/g)].map((m) => ({ file: m[1], v: +m[2] }));
+  const allScripts = [...indexHtml.matchAll(/<script\s+[^>]*src="([^"]+)"/g)].map((m) => m[1]);
+  const problems = [];
+  const unversioned = allScripts.filter((src) => !/\?v=\d+/.test(src));
+  if (unversioned.length) problems.push("scripts sem ?v= no index.html: " + unversioned.join(", "));
+  const changed = [];
+  for (const t of tags) {
+    const b = base.files[t.file];
+    if (!b) {
+      problems.push(t.file + " não está em tests/asset-versions.json");
+      continue;
+    }
+    if (sha(readText(t.file)) === b.sha256) continue;
+    changed.push(t.file);
+    if (!(t.v > b.v)) problems.push(t.file + " mudou desde " + base.base + " mas o ?v= continua " + t.v + " (base " + b.v + ")");
+  }
+  const cache = +(swSrc.match(/const CACHE = "[^"]*?v(\d+)"/) || [])[1];
+  if (changed.length && !(cache > base.cache))
+    problems.push("scripts mudaram desde " + base.base + " mas o CACHE do sw.js continua v" + cache);
+  if (problems.length) problems.forEach((m) => fail("Cache-bust: " + m));
+  else
+    ok(
+      "Cache-bust: " +
+        (changed.length ? changed.length + " script(s) alterado(s) desde " + base.base + " com ?v= novo" : "nenhum script alterado desde " + base.base)
+    );
+} catch (err) {
+  fail("T13 cache-bust: " + (err.message || String(err)));
+}
+
 if (failed) {
   console.error("\n" + failed + " falha(s)");
   process.exit(1);
