@@ -292,15 +292,49 @@ class Bullet {
   draw(ctx) {
     ctx.save();
     const chain = this.lancaDuplicated;
-    ctx.fillStyle = chain ? "#b8ffff" : this.color;
-    ctx.shadowColor = chain ? "#4de8ff" : this.color;
+    const col = chain ? "#b8ffff" : bulletDrawColor(this.fromPlayer, this.color);
+    ctx.fillStyle = col;
+    ctx.shadowColor = chain ? "#4de8ff" : col;
     ctx.shadowBlur = chain ? 14 : 10;
-    const rr = chain ? this.r * 0.95 : this.r;
+    const touch =
+      typeof document !== "undefined" && document.body && document.body.classList.contains("touch-play");
+    const dpr = typeof GameDpr === "number" ? GameDpr : (typeof window !== "undefined" ? window.GameDpr : 1);
+    const rr = chain ? this.r * 0.95 : bulletDrawRadius(this, touch);
     ctx.beginPath();
     ctx.arc(this.x, this.y, rr, 0, TAU);
     ctx.fill();
     ctx.restore();
   }
+}
+
+
+const ENEMY_SHOT_AMBER = "#ffb347";
+const BULLET_VIS_R_ENEMY = 5;
+const BULLET_VIS_R_PLAYER = 4.5;
+
+function hexRgb(color) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(color || ""));
+  if (!m) return null;
+  const n = m[1];
+  return [parseInt(n.slice(0, 2), 16), parseInt(n.slice(2, 4), 16), parseInt(n.slice(4, 6), 16)];
+}
+
+/** Azul/ciano (próximo do tiro do jogador) vira âmbar só no desenho. */
+function bulletDrawColor(fromPlayer, color) {
+  if (fromPlayer) return color;
+  const rgb = hexRgb(color);
+  if (!rgb) return ENEMY_SHOT_AMBER;
+  const [r, g, b] = rgb;
+  if (b >= 180 && r < 140) return ENEMY_SHOT_AMBER;
+  return color;
+}
+
+/** Raio desenhado (não altera this.r nem a colisão). */
+function bulletDrawRadius(b, touch) {
+  const min = b.fromPlayer ? BULLET_VIS_R_PLAYER : BULLET_VIS_R_ENEMY;
+  let r = Math.max(b.r, min);
+  if (touch) r *= 1.2;
+  return r;
 }
 
 const LANCA_CHAIN_HOMING_SEC = 1.55;
