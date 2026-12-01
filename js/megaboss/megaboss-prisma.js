@@ -17,7 +17,7 @@ class PrismaMega {
     this.spin = 0;
     this.triRadius = 92;
     this.r = this.triRadius + 24;
-    this.vitalHitPad = 16;
+    this.vitalHitPad = 5;
     this.coreHp = 520;
     this.maxCoreHp = 520;
     this.shieldActive = true;
@@ -62,6 +62,11 @@ class PrismaMega {
   /** Raio para ricochete no núcleo — sem “bolha” em volta do triângulo. */
   bulletHullRadius() {
     return this.shieldActive ? 22 : 30;
+  }
+
+  /** Corpo da nave alinhado ao casco (+4 px de folga), não ao r=116 do triângulo. */
+  bodyHitRadius() {
+    return this.bulletHullRadius() + 4;
   }
 
   vitalHitRadius(spot) {

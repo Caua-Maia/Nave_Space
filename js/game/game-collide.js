@@ -25,7 +25,7 @@ const GameCollide = (() => {
         const ships = c.linkHost() && remote ? [player, remote] : [player];
         for (let s = 0; s < ships.length; s++) {
           const ship = ships[s];
-          if (dist2(b, ship) < (b.r + ship.r) * (b.r + ship.r)) {
+          if (circleHitsShip(b.x, b.y, b.r, ship)) {
             c.cutBullet(i);
             c.strike(ship, b.dmg || 16);
             break;
@@ -36,7 +36,7 @@ const GameCollide = (() => {
       let hit = false;
       for (let r = rocks.length - 1; r >= 0; r--) {
         const rock = rocks[r];
-        if (dist2(b, rock) < (b.r + rock.r) * (b.r + rock.r)) {
+        if (circlesHit(b.x, b.y, b.r, rock.x, rock.y, hitRadius(rock))) {
           const bd = b.dmg || 16;
           rock.hp = Math.max(0, rock.hp - bd / 16);
           c.burst(b.x, b.y, "#ffb347", 6, 140);
@@ -69,7 +69,7 @@ const GameCollide = (() => {
       if (hit) continue;
       for (let e = enemies.length - 1; e >= 0; e--) {
         const en = enemies[e];
-        if (dist2(b, en) < (b.r + en.r) * (b.r + en.r)) {
+        if (circlesHit(b.x, b.y, b.r, en.x, en.y, hitRadius(en))) {
           if (b.lancaIgnoreT > 0 && b.lancaIgnoreNid === en.nid) continue;
           const bd = b.dmg || 16;
           const chainNow = b.shipId === "lanca" && b.lancaFromShip && !b.lancaDuplicated;
@@ -101,7 +101,7 @@ const GameCollide = (() => {
       if (c.megaBossPlayerBulletHit(i, b)) continue;
       for (let k = bosses.length - 1; k >= 0; k--) {
         const boss = bosses[k];
-        if (dist2(b, boss) < (b.r + boss.r) * (b.r + boss.r)) {
+        if (circlesHit(b.x, b.y, b.r, boss.x, boss.y, hitRadius(boss))) {
           c.cutBullet(i);
           const bd = b.dmg || 16;
           boss.hp = Math.max(0, boss.hp - bd / 16);
@@ -125,24 +125,24 @@ const GameCollide = (() => {
     const bodyShips = c.linkHost() && remote ? [player, remote] : [player];
     for (const rock of rocks) {
       bodyShips.forEach((ship) => {
-        if (dist2(rock, ship) < (rock.r * 0.85 + ship.r) * (rock.r * 0.85 + ship.r)) c.strike(ship, 16);
+        if (circleHitsShip(rock.x, rock.y, hitRadius(rock) * 0.85, ship)) c.strike(ship, 16);
       });
     }
     if (!c.emillyLove()) {
       for (const en of enemies) {
         bodyShips.forEach((ship) => {
-          if (dist2(en, ship) < (en.r + ship.r) * (en.r + ship.r)) c.strike(ship, 14);
+          if (circleHitsShip(en.x, en.y, hitRadius(en), ship)) c.strike(ship, 14);
         });
       }
     }
     for (const boss of bosses) {
       bodyShips.forEach((ship) => {
-        if (dist2(boss, ship) < (boss.r * 0.8 + ship.r) * (boss.r * 0.8 + ship.r)) c.strike(ship, 20);
+        if (circleHitsShip(boss.x, boss.y, hitRadius(boss) * 0.8, ship)) c.strike(ship, 20);
       });
     }
     if (megaBoss && bossState === "FIGHT") {
       bodyShips.forEach((ship) => {
-        if (dist2(megaBoss, ship) < (megaBoss.r * 0.85 + ship.r) * (megaBoss.r * 0.85 + ship.r)) c.strike(ship, 22);
+        if (circleHitsShip(megaBoss.x, megaBoss.y, megaBodyRadius(megaBoss), ship)) c.strike(ship, 22);
       });
     }
     let armedTouched = false;
@@ -151,7 +151,7 @@ const GameCollide = (() => {
       let hitDrone = false;
       for (let si = 0; si < bodyShips.length && !hitDrone; si++) {
         const ship = bodyShips[si];
-        if (dist2(dr, ship) < (dr.r + ship.r) * (dr.r + ship.r)) {
+        if (circleHitsShip(dr.x, dr.y, hitRadius(dr), ship)) {
           if (dr.kind === "kamikaze" && dr.isArming()) {
             // Encostar durante o aviso detona a explosão em área (mesmo raio e dano para todas as naves).
             dr.detonateNow();
@@ -172,13 +172,13 @@ const GameCollide = (() => {
     for (let i = powers.length - 1; i >= 0; i--) {
       const p = powers[i];
       let took = false;
-      if (dist2(p, player) < (p.r + player.r) * (p.r + player.r)) {
+      if (circleHitsShip(p.x, p.y, hitRadius(p), player)) {
         c.grantPower(player, p);
         took = true;
         if (p.type === "heal") AudioFx.heal();
         else AudioFx.power();
       }
-      if (c.linkHost() && remote && dist2(p, remote) < (p.r + remote.r) * (p.r + remote.r)) {
+      if (c.linkHost() && remote && circleHitsShip(p.x, p.y, hitRadius(p), remote)) {
         c.grantPower(remote, p);
         took = true;
       }

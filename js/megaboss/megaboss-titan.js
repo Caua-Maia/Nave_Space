@@ -107,8 +107,13 @@ class MegaBoss {
     return this.shieldActive ? this.r + 16 : this.r * 0.72;
   }
 
+  /** Encostar no hexágono visível (~86 px), com folga de 8 % nas pontas. */
+  bodyHitRadius() {
+    return this.r * 1.13;
+  }
+
   vitalHitRadius(spot) {
-    return (spot.r || 18) + 16;
+    return (spot.r || 18) + 5;
   }
 
   /** Posição mundial via matriz de rotação 2D (hexRot). */

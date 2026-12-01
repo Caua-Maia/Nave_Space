@@ -18,7 +18,7 @@ class OrbitaMega {
     this.startRadius = 0;
     this.ringRadius = 0;
     this.r = 36;
-    this.vitalHitPad = 15;
+    this.vitalHitPad = 5;
     this.coreHp = 500;
     this.maxCoreHp = 500;
     this.shieldActive = true;

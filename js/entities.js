@@ -15,11 +15,80 @@ function wrap(p, w, h, m = 18) {
   if (p.y > h + m) p.y = -m;
 }
 
+
 function dist2(a, b) {
   const dx = a.x - b.x;
   const dy = a.y - b.y;
   return dx * dx + dy * dy;
 }
+
+/** Raio de acerto de uma entidade circular (inimigo, chefe, tiro, rocha, nave em círculo). */
+function hitRadius(ent) {
+  if (!ent) return 0;
+  return ent.hitR != null ? ent.hitR : ent.r || 0;
+}
+
+function dist2PointSeg(px, py, x1, y1, x2, y2) {
+  const vx = x2 - x1;
+  const vy = y2 - y1;
+  const l2 = vx * vx + vy * vy;
+  let t = l2 > 0 ? ((px - x1) * vx + (py - y1) * vy) / l2 : 0;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const dx = px - (x1 + vx * t);
+  const dy = py - (y1 + vy * t);
+  return dx * dx + dy * dy;
+}
+
+/** Forma de acerto da nave: círculo ou cápsula alinhada à mira (Dardo). */
+function shipHitShape(ship) {
+  if (ship && ship.hitShape === "capsule") {
+    const hl = ship.hitHalfLen || 0;
+    const hr = ship.hitR != null ? ship.hitR : 6;
+    const a = ship.aim || 0;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return {
+      kind: "capsule",
+      x1: ship.x - c * hl,
+      y1: ship.y - s * hl,
+      x2: ship.x + c * hl,
+      y2: ship.y + s * hl,
+      r: hr,
+    };
+  }
+  return { kind: "circle", x: ship.x, y: ship.y, r: hitRadius(ship) };
+}
+
+/** Círculo (x,y,r) contra a forma de acerto da nave. */
+function circleHitsShip(x, y, r, ship) {
+  if (!ship) return false;
+  const sh = shipHitShape(ship);
+  const rr = r + sh.r;
+  if (sh.kind === "capsule") return dist2PointSeg(x, y, sh.x1, sh.y1, sh.x2, sh.y2) < rr * rr;
+  const dx = x - sh.x;
+  const dy = y - sh.y;
+  return dx * dx + dy * dy < rr * rr;
+}
+
+function circlesHit(ax, ay, ar, bx, by, br) {
+  const dx = ax - bx;
+  const dy = ay - by;
+  const rr = ar + br;
+  return dx * dx + dy * dy < rr * rr;
+}
+
+function entitiesHit(a, b) {
+  return circlesHit(a.x, a.y, hitRadius(a), b.x, b.y, hitRadius(b));
+}
+
+/** Raio de encostar no corpo do mega (casco do Prisma, hexágono do Titã, núcleo da Órbita). */
+function megaBodyRadius(mega) {
+  if (!mega) return 0;
+  if (typeof mega.bodyHitRadius === "function") return mega.bodyHitRadius();
+  return mega.r * 0.85;
+}
+
 
 /** ~80 ms: shotgun do Bastião só aplica 1 hit por vital por janela. */
 const VITAL_HIT_IFRAMES = 0.08;
@@ -401,6 +470,7 @@ class Boss {
       this.name = "INTERCEPTADOR";
       this.tier = "mini";
       this.r = 24;
+      this.hitR = 16;
       this.hp = 40;
       this.maxHp = 40;
       this.speed = 125;
@@ -410,6 +480,7 @@ class Boss {
       this.name = "CRUZADOR";
       this.tier = "boss";
       this.r = 40;
+      this.hitR = 27;
       this.hp = 92;
       this.maxHp = 92;
       this.speed = 70;
@@ -715,8 +786,7 @@ class BossDrone {
   /** Nave dentro da explosão (anel de raio KAMIKAZE_BLAST_R encostando no casco). */
   blastHits(ship) {
     if (!ship || ship.hp <= 0) return false;
-    const rr = KAMIKAZE_BLAST_R + (ship.r || 0);
-    return dist2(this, ship) < rr * rr;
+    return circleHitsShip(this.x, this.y, KAMIKAZE_BLAST_R, ship);
   }
   /** Marca discreta no chão, no ponto travado, enquanto o kamikaze ainda está em voo. */
   drawTargetMarker(ctx) {
@@ -840,15 +910,16 @@ class Enemy {
     const bonus = Math.max(0, Math.floor(scale - 1));
     const sm = 1 + Math.min(2.2, (scale - 1) * 0.14);
     const stats = {
-      chaser: { r: 14, hp: 2, speed: rand(95, 140), score: 120 },
-      shooter: { r: 16, hp: 3, speed: rand(55, 85), score: 180 },
-      orbit: { r: 18, hp: 4, speed: rand(70, 100), score: 220 },
+      chaser: { r: 14, hitR: 11, hp: 2, speed: rand(95, 140), score: 120 },
+      shooter: { r: 16, hitR: 11, hp: 3, speed: rand(55, 85), score: 180 },
+      orbit: { r: 18, hitR: 22, hp: 4, speed: rand(70, 100), score: 220 },
       sniper: { r: 13, hp: 2, speed: rand(40, 60), score: 260 },
       block: { r: 22, hp: 6, speed: rand(32, 48), score: 280 },
-      swarm: { r: 9, hp: 1, speed: rand(150, 190), score: 70 },
+      swarm: { r: 9, hitR: 12, hp: 1, speed: rand(150, 190), score: 70 },
     };
     const st = stats[type] || stats.chaser;
     this.r = st.r;
+    this.hitR = st.hitR != null ? st.hitR : st.r;
     this.hp = st.hp + (type === "swarm" ? 0 : bonus);
     this.speed = st.speed * sm;
     this.score = st.score;
@@ -1112,6 +1183,7 @@ const SHIP_ROSTER = [
     speed: 340,
     acc: 1000,
     r: 14,
+    hitR: 16,
     fireRateMs: 200,
     gap: 0.2,
     shots: 1,
@@ -1127,6 +1199,9 @@ const SHIP_ROSTER = [
     speed: 442,
     acc: 1500,
     r: 10,
+    hitShape: "capsule",
+    hitR: 6,
+    hitHalfLen: 8,
     fireRateMs: 80,
     gap: 0.08,
     shots: 1,
@@ -1143,6 +1218,7 @@ const SHIP_ROSTER = [
     speed: 272,
     acc: 1500,
     r: 21,
+    hitR: 23,
     fireRateMs: 550,
     gap: 0.55,
     shots: 2,
@@ -1213,6 +1289,9 @@ class Player {
     this.vy = 0;
     this.aim = 0;
     this.r = spec.r;
+    this.hitR = spec.hitR != null ? spec.hitR : spec.r;
+    this.hitShape = spec.hitShape || "circle";
+    this.hitHalfLen = spec.hitHalfLen || 0;
     this.maxSpeed = spec.speed;
     this.acc = spec.acc;
     this.fireRateMs = spec.fireRateMs > 0 ? spec.fireRateMs : Math.round((spec.gap || 0.2) * 1000);
