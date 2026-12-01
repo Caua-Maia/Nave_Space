@@ -257,6 +257,7 @@ const GameUi = (() => {
       flash: document.getElementById("combo-flash"),
       menuPad: document.getElementById("menu-pad"),
       pilotName: document.getElementById("pilot-name"),
+      nameHint: document.getElementById("name-hint"),
       storySave: document.getElementById("story-save"),
       btnStory: document.getElementById("btn-story"),
       btnSurvival: document.getElementById("btn-survival"),

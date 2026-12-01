@@ -2329,6 +2329,45 @@ try {
   fail("E3-BR2 teto da espera: " + (err.message || String(err)));
 }
 
+// E3-S9: nome inválido no menu e no game over mostra aviso curto e não grava nem envia esse nome
+try {
+  const problems = [];
+  const fake = fakeSupabase();
+  const g = bootGame({
+    storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Ana" }) },
+    fetchImpl: fake.handler,
+  });
+  g.click("btn-enter");
+  g.ctx.document.getElementById("pilot-name").value = "<b>oi</b>";
+  g.fire("pilot-name", "change");
+  const hintEl = g.ctx.document.getElementById("name-hint");
+  const hint = hintEl ? String(hintEl.textContent) : "";
+  if (!hintEl) problems.push("falta o aviso #name-hint no menu");
+  else if (!/Use 1 a 16 letras/.test(hint)) problems.push("menu com nome inválido: " + JSON.stringify(hint));
+  const kept = vm.runInContext("Save.load().name", g.ctx);
+  if (kept !== "Ana") problems.push("menu: nome inválido alterou o gravado: " + JSON.stringify(kept));
+  g.ctx.document.getElementById("pilot-name").value = "Ana";
+  g.fire("pilot-name", "change");
+  const cleared = hintEl ? String(hintEl.textContent) : "x";
+  if (cleared) problems.push("aviso do menu deveria sumir com nome válido: " + JSON.stringify(cleared));
+  g.click("btn-survival");
+  g.click("btn-ship-go");
+  await settle();
+  g.k("k.gameOver()");
+  g.ctx.document.getElementById("over-name").value = "Zé <3";
+  g.click("btn-save-score");
+  await settle();
+  const msg = String(g.ctx.document.getElementById("save-msg").textContent);
+  if (!/Use 1 a 16 letras/.test(msg)) problems.push("game over com nome inválido: " + msg);
+  if (fake.st.submits.length) problems.push("game over enviou submit_score com nome inválido (" + fake.st.submits.length + ")");
+  const stillName = vm.runInContext("Save.load().name", g.ctx);
+  if (stillName !== "Ana") problems.push("game over: nome inválido alterou o gravado: " + JSON.stringify(stillName));
+  if (problems.length) problems.forEach((m) => fail("E3-S9 nome inválido: " + m));
+  else ok("E3-S9: nome inválido no menu e no game over mostra aviso curto, mantém o nome anterior e não envia");
+} catch (err) {
+  fail("E3-S9 nome inválido: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));

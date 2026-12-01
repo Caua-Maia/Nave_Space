@@ -834,13 +834,30 @@
     refreshTitle();
   }
 
+  function typedNameInvalid(value) {
+    const raw = String(value == null ? "" : value).replace(/\s+/g, " ").trim();
+    return raw.length > 0 && !Save.normalizeName(value);
+  }
+
+  function showNameHint(on) {
+    const text = on ? cloudRankFailText("name_invalid") : "";
+    if (els.nameHint) {
+      els.nameHint.textContent = text;
+      if (els.nameHint.classList) els.nameHint.classList.toggle("hidden", !on);
+    }
+    if (on && state === "dead" && els.saveMsg) els.saveMsg.textContent = text;
+    if (on && state === "win" && els.winMsg) els.winMsg.textContent = text;
+  }
+
   function commitName(value) {
+    const invalid = typedNameInvalid(value);
     const name = Save.setName(value);
     if (typeof Cloud !== "undefined") Cloud.sync();
     if (els.pilotName) els.pilotName.value = name;
     if (els.overName && !els.overName.value) els.overName.value = name;
     if (els.winName && !els.winName.value) els.winName.value = name;
     refreshTitle();
+    showNameHint(invalid);
     return name;
   }
 
@@ -2397,7 +2414,12 @@
         if (els.saveMsg) els.saveMsg.textContent = "Aguarde uns segundos e tente de novo.";
         return;
       }
-      const name = commitName(els.overName.value);
+      const typed = els.overName.value;
+      if (typedNameInvalid(typed)) {
+        commitName(typed);
+        return;
+      }
+      const name = commitName(typed);
       const shipId = data().shipId;
       const sig = saveRunSignature(name);
       if (scoreSaved && sig === lastSaveSignature) {
@@ -2445,7 +2467,12 @@
     listen(els.btnNext, "click", () => startStoryStage(stageId + 1));
     listen(els.btnClearMenu, "click", goMenu);
     listen(els.btnWinSave, "click", () => {
-      const name = commitName(els.winName.value);
+      const typed = els.winName.value;
+      if (typedNameInvalid(typed)) {
+        commitName(typed);
+        return;
+      }
+      const name = commitName(typed);
       const sig = saveRunSignature(name);
       if (scoreSaved && sig === lastSaveSignature) {
         els.winMsg.textContent = lastSaveOk ? "Esta campanha já foi enviada." : "Esta campanha não pode mais ser enviada.";
