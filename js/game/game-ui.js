@@ -1,0 +1,304 @@
+const GameUi = (() => {
+  let api = null;
+
+  function install(a) {
+    api = a;
+  }
+
+  function els() {
+    return api.getEls();
+  }
+
+  function overlayOpen() {
+    const e = els();
+    return !!(e.overlay && !e.overlay.classList.contains("hidden"));
+  }
+
+  function gameplayFireAllowed() {
+    return api.getState() === "play" && !overlayOpen();
+  }
+
+  function syncMenuPointer() {
+    const canvas = api.getCanvas();
+    const e = els();
+    if (!canvas || !e.overlay) return;
+    const menuOpen = overlayOpen();
+    const st = api.getState();
+    canvas.style.pointerEvents = menuOpen || st !== "play" ? "none" : "auto";
+    if (typeof Input !== "undefined" && Input.setFireAllowed) {
+      Input.setFireAllowed(gameplayFireAllowed());
+    }
+    if (menuOpen && typeof Input !== "undefined" && Input.clearPointerFire) Input.clearPointerFire();
+    if (typeof TouchControls !== "undefined") {
+      TouchControls.setVisible(!menuOpen && st === "play");
+    }
+    api.armLoop();
+  }
+
+  function bindUiShield() {
+    const e = els();
+    if (!e.overlay) return;
+    e.overlay.addEventListener(
+      "pointerdown",
+      () => {
+        if (typeof Input !== "undefined" && Input.clearPointerFire) Input.clearPointerFire();
+      },
+      true
+    );
+  }
+
+  function showView(name) {
+    document.querySelectorAll(".panel").forEach((p) => {
+      p.classList.toggle("hidden", p.dataset.view !== name);
+    });
+    els().overlay.classList.remove("hidden");
+    syncMenuPointer();
+  }
+
+  function hideOverlay() {
+    els().overlay.classList.add("hidden");
+    syncMenuPointer();
+  }
+
+  function pilotIdHint(s) {
+    const tag = typeof Save.pilotTag === "function" ? Save.pilotTag(s.pilotId) : "";
+    return tag ? ` · conta #${tag}` : "";
+  }
+
+  function purgeSurvivalSession() {
+    const sess = api.data().session;
+    if (sess && sess.mode === "survival") Save.clearSession();
+  }
+
+  function syncCoopButton() {
+    const e = els();
+    if (!e.btnLink) return;
+    const show = api.data().options.showCoop === true;
+    e.btnLink.classList.toggle("hidden", !show);
+    if (!show) return;
+    const label = document.getElementById("btn-link-label");
+    const online = typeof Cloud !== "undefined" ? Cloud.coopReady() : false;
+    const checking = typeof Cloud !== "undefined" && Cloud.coopReady() === null;
+    if (checking) {
+      e.btnLink.disabled = true;
+      e.btnLink.classList.remove("coop-locked");
+      if (label) label.textContent = "DOIS PILOTOS";
+      return;
+    }
+    if (!online) {
+      e.btnLink.disabled = true;
+      e.btnLink.classList.add("coop-locked");
+      if (label) label.textContent = "SERVIDOR INDISPONÍVEL";
+    } else {
+      e.btnLink.disabled = false;
+      e.btnLink.classList.remove("coop-locked");
+      if (label) label.textContent = "DOIS PILOTOS";
+    }
+  }
+
+  function syncPauseSave() {
+    const e = els();
+    if (!e.btnPauseSave) return;
+    const canSave = api.getMode() === "story";
+    e.btnPauseSave.classList.toggle("hidden", !canSave);
+    e.btnPauseSave.disabled = !canSave;
+  }
+
+  function refreshTitle() {
+    const e = els();
+    const s = api.data();
+    e.pilotName.value = s.name;
+    const idHint = pilotIdHint(s);
+    let sess = s.session;
+    if (sess && sess.mode === "survival") {
+      Save.clearSession();
+      sess = null;
+    }
+    syncCoopButton();
+    if (e.btnDev) e.btnDev.classList.toggle("hidden", !api.devLabUnlocked());
+    if (sess && sess.mode === "story") {
+      e.btnContinue.classList.remove("hidden");
+      const extra = `fase ${sess.stageId} · ${formatTime(sess.elapsed)}`;
+      e.storySave.textContent = `Partida salva (${extra}). CONTINUAR retoma de onde parou.`;
+    } else {
+      e.btnContinue.classList.add("hidden");
+      if (s.story.cleared >= Story.stages.length) {
+        e.storySave.textContent = `${s.name || "Piloto"}${idHint} · campanha completa · recorde local salvo`;
+      } else {
+        e.storySave.textContent = s.name
+          ? `${s.name}${idHint} · história na fase ${s.story.nextStage} / ${Story.stages.length} · score campanha ${s.story.campaignScore.toLocaleString("pt-BR")}`
+          : `Conta${idHint} criada. Digite um nome para gravar ranking e progresso da história.`;
+      }
+    }
+  }
+
+  function formatTime(t) {
+    const m = Math.floor(t / 60);
+    const s = Math.floor(t % 60);
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  function escapeRankText(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function fillRankOl(ol, rows) {
+    if (!ol) return;
+    ol.textContent = "";
+    if (!rows.length) {
+      const li = document.createElement("li");
+      li.textContent = "Nenhum registro ainda";
+      ol.appendChild(li);
+      return;
+    }
+    rows.forEach((entry) => {
+      const li = document.createElement("li");
+      const ship = api.shipRankLabel(entry.shipId);
+      const tag = entry.pilotId && typeof Save.pilotTag === "function" ? Save.pilotTag(entry.pilotId) : "";
+      const who = escapeRankText(entry.name) + (tag ? " #" + tag : "");
+      const t =
+        who +
+        " — " +
+        entry.score.toLocaleString("pt-BR") +
+        (entry.extra ? " · " + escapeRankText(entry.extra) : "") +
+        (ship ? " · " + escapeRankText(ship) : "");
+      li.textContent = t;
+      ol.appendChild(li);
+    });
+  }
+
+  function fillRanks() {
+    const e = els();
+    const paint = (survival, story) => {
+      fillRankOl(e.rankSurvival, survival);
+      fillRankOl(e.rankStory, story);
+    };
+    if (e.rankNote) e.rankNote.textContent = "Carregando ranking global…";
+    const s = api.data();
+    paint(api.dedupeLocalBoard(s.survivalBoard), api.dedupeLocalBoard(s.storyBoard));
+    if (typeof Cloud === "undefined") {
+      if (e.rankNote) e.rankNote.textContent = "Ranking só neste aparelho.";
+      return;
+    }
+    Cloud.boards().then((boards) => {
+      if (api.getState() !== "ranks") return;
+      if (!boards || !boards.ok) {
+        if (e.rankNote) e.rankNote.textContent = "Nuvem offline — mostrando só este aparelho.";
+        return;
+      }
+      if (e.rankNote) e.rankNote.textContent = "Top 10 global (melhor score por piloto).";
+      paint(boards.survival, boards.story);
+    });
+  }
+
+  function collectElements() {
+    return {
+      overlay: document.getElementById("overlay"),
+      hud: document.getElementById("hud"),
+      score: document.getElementById("score"),
+      combo: document.getElementById("combo"),
+      hp: document.getElementById("hp-bar"),
+      hpNum: document.getElementById("hp-num"),
+      shipName: document.getElementById("ship-name"),
+      buffTimers: document.getElementById("buff-timers"),
+      shipGrid: document.getElementById("ship-grid"),
+      btnShipGo: document.getElementById("btn-ship-go"),
+      btnShipBack: document.getElementById("btn-ship-back"),
+      time: document.getElementById("time"),
+      wave: document.getElementById("wave"),
+      objective: document.getElementById("objective"),
+      pad: document.getElementById("pad-status"),
+      flash: document.getElementById("combo-flash"),
+      menuPad: document.getElementById("menu-pad"),
+      pilotName: document.getElementById("pilot-name"),
+      storySave: document.getElementById("story-save"),
+      btnStory: document.getElementById("btn-story"),
+      btnSurvival: document.getElementById("btn-survival"),
+      btnDev: document.getElementById("btn-dev"),
+      btnDevBack: document.getElementById("btn-dev-back"),
+      viewDev: document.getElementById("view-dev"),
+      btnLink: document.getElementById("btn-link"),
+      btnLinkHost: document.getElementById("btn-link-host"),
+      btnLinkJoin: document.getElementById("btn-link-join"),
+      btnLinkBack: document.getElementById("btn-link-back"),
+      linkCode: document.getElementById("link-code"),
+      linkRoom: document.getElementById("link-room"),
+      linkStatus: document.getElementById("link-status"),
+      viewLink: document.getElementById("view-link"),
+      linkLobbyCode: document.getElementById("link-lobby-code"),
+      linkLobbyStatus: document.getElementById("link-lobby-status"),
+      linkLobbyMate: document.getElementById("link-lobby-mate"),
+      btnLinkStart: document.getElementById("btn-link-start"),
+      btnLinkLobbyBack: document.getElementById("btn-link-lobby-back"),
+      shipSubtitle: document.getElementById("ship-subtitle"),
+      btnContinue: document.getElementById("btn-continue"),
+      btnRanks: document.getElementById("btn-ranks"),
+      btnEnter: document.getElementById("btn-enter"),
+      btnHelp: document.getElementById("btn-help"),
+      btnHelpBack: document.getElementById("btn-help-back"),
+      btnOptions: document.getElementById("btn-options"),
+      btnPauseOptions: document.getElementById("btn-pause-options"),
+      btnOptBack: document.getElementById("btn-opt-back"),
+      btnOptLayout: document.getElementById("btn-opt-layout"),
+      btnOptReset: document.getElementById("btn-opt-reset"),
+      btnOptTest: document.getElementById("btn-opt-test"),
+      briefKicker: document.getElementById("brief-kicker"),
+      briefTitle: document.getElementById("brief-title"),
+      briefText: document.getElementById("brief-text"),
+      briefGoal: document.getElementById("brief-goal"),
+      btnBriefGo: document.getElementById("btn-brief-go"),
+      btnBriefBack: document.getElementById("btn-brief-back"),
+      rankSurvival: document.getElementById("rank-survival"),
+      rankStory: document.getElementById("rank-story"),
+      btnRanksBack: document.getElementById("btn-ranks-back"),
+      btnResume: document.getElementById("btn-resume"),
+      btnPauseSave: document.getElementById("btn-pause-save"),
+      btnPauseMenu: document.getElementById("btn-pause-menu"),
+      overText: document.getElementById("over-text"),
+      overName: document.getElementById("over-name"),
+      overNameRow: document.getElementById("over-name-row"),
+      btnSaveScore: document.getElementById("btn-save-score"),
+      rankNote: document.getElementById("rank-note"),
+      btnRetry: document.getElementById("btn-retry"),
+      btnOverMenu: document.getElementById("btn-over-menu"),
+      saveMsg: document.getElementById("save-msg"),
+      clearText: document.getElementById("clear-text"),
+      btnNext: document.getElementById("btn-next"),
+      btnClearMenu: document.getElementById("btn-clear-menu"),
+      winText: document.getElementById("win-text"),
+      winName: document.getElementById("win-name"),
+      btnWinSave: document.getElementById("btn-win-save"),
+      btnWinMenu: document.getElementById("btn-win-menu"),
+      winMsg: document.getElementById("win-msg"),
+      bossHud: document.getElementById("boss-hud"),
+      bossName: document.getElementById("boss-name"),
+      bossHp: document.getElementById("boss-hp"),
+      bossHudMega: document.getElementById("boss-hud-mega"),
+      bossMegaTitle: document.getElementById("boss-mega-title"),
+      wsLeftFill: document.getElementById("ws-left-fill"),
+      wsTopFill: document.getElementById("ws-top-fill"),
+      wsRightFill: document.getElementById("ws-right-fill"),
+      bossCoreFill: document.getElementById("boss-core-fill"),
+    };
+  }
+
+  return {
+    install,
+    collectElements,
+    overlayOpen,
+    gameplayFireAllowed,
+    syncMenuPointer,
+    bindUiShield,
+    showView,
+    hideOverlay,
+    purgeSurvivalSession,
+    syncCoopButton,
+    syncPauseSave,
+    refreshTitle,
+    formatTime,
+    fillRanks,
+  };
+})();

@@ -14,6 +14,7 @@ const Save = (() => {
       layoutCustom: false,
       layout: {
         vital: { x: 2, y: 2 },
+        buffs: { x: 2, y: 12 },
         wave: { x: 2, y: 17 },
         objective: { x: 2, y: 25 },
         pad: { x: 2, y: 34 },

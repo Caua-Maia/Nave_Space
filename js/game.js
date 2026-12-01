@@ -1,6 +1,9 @@
 (function () {
   "use strict";
   const Game = (() => {
+  function devLabUnlocked() {
+    return typeof DevAccess !== "undefined" && DevAccess.isUnlocked();
+  }
   let canvas, ctx, w, h;
   let state = "menu";
   let last = 0;
@@ -40,6 +43,7 @@
   let survJitterSec = -1;
   let selectedShipId = "lanca";
   let pendingMode = "survival";
+  let pendingDevFight = { type: "mega", id: "titan" };
   let optionsFrom = "title";
   let remote = null;
   let remoteGoal = null;
@@ -67,7 +71,7 @@
   let spawningEnabled = true;
   let emillyWasOn = false;
   let worldSeq = 1;
-  const els = {};
+  let els = {};
 
   function data() {
     return Save.load();
@@ -156,122 +160,52 @@
     }
   }
 
-  function overlayOpen() {
-    return !!(els.overlay && !els.overlay.classList.contains("hidden"));
-  }
-
   function loopFrozen() {
     return state === "pause" || state === "dead" || state === "clear" || state === "win";
   }
 
+  function overlayOpen() {
+    return GameUi.overlayOpen();
+  }
+
   function gameplayFireAllowed() {
-    return state === "play" && !overlayOpen();
+    return GameUi.gameplayFireAllowed();
   }
 
   function syncMenuPointer() {
-    if (!canvas || !els.overlay) return;
-    const menuOpen = overlayOpen();
-    canvas.style.pointerEvents = menuOpen || state !== "play" ? "none" : "auto";
-    if (typeof Input !== "undefined" && Input.setFireAllowed) {
-      Input.setFireAllowed(gameplayFireAllowed());
-    }
-    if (menuOpen && typeof Input !== "undefined" && Input.clearPointerFire) Input.clearPointerFire();
-    if (typeof TouchControls !== "undefined") {
-      TouchControls.setVisible(!menuOpen && state === "play");
-    }
-    armLoop();
+    GameUi.syncMenuPointer();
   }
 
   function bindUiShield() {
-    if (!els.overlay) return;
-    els.overlay.addEventListener(
-      "pointerdown",
-      () => {
-        if (typeof Input !== "undefined" && Input.clearPointerFire) Input.clearPointerFire();
-      },
-      true
-    );
+    GameUi.bindUiShield();
   }
 
   function showView(name) {
-    document.querySelectorAll(".panel").forEach((p) => {
-      p.classList.toggle("hidden", p.dataset.view !== name);
-    });
-    els.overlay.classList.remove("hidden");
-    syncMenuPointer();
+    GameUi.showView(name);
   }
 
   function hideOverlay() {
-    els.overlay.classList.add("hidden");
-    syncMenuPointer();
-  }
-
-  function pilotIdHint(s) {
-    const tag = typeof Save.pilotTag === "function" ? Save.pilotTag(s.pilotId) : "";
-    return tag ? ` · conta #${tag}` : "";
+    GameUi.hideOverlay();
   }
 
   function purgeSurvivalSession() {
-    const sess = data().session;
-    if (sess && sess.mode === "survival") Save.clearSession();
+    GameUi.purgeSurvivalSession();
   }
 
   function syncCoopButton() {
-    if (!els.btnLink) return;
-    const show = data().options.showCoop === true;
-    els.btnLink.classList.toggle("hidden", !show);
-    if (!show) return;
-    const label = document.getElementById("btn-link-label");
-    const online = typeof Cloud !== "undefined" ? Cloud.coopReady() : false;
-    const checking = typeof Cloud !== "undefined" && Cloud.coopReady() === null;
-    if (checking) {
-      els.btnLink.disabled = true;
-      els.btnLink.classList.remove("coop-locked");
-      if (label) label.textContent = "DOIS PILOTOS";
-      return;
-    }
-    if (!online) {
-      els.btnLink.disabled = true;
-      els.btnLink.classList.add("coop-locked");
-      if (label) label.textContent = "SERVIDOR INDISPONÍVEL";
-    } else {
-      els.btnLink.disabled = false;
-      els.btnLink.classList.remove("coop-locked");
-      if (label) label.textContent = "DOIS PILOTOS";
-    }
+    GameUi.syncCoopButton();
   }
 
   function syncPauseSave() {
-    if (!els.btnPauseSave) return;
-    const canSave = mode === "story";
-    els.btnPauseSave.classList.toggle("hidden", !canSave);
-    els.btnPauseSave.disabled = !canSave;
+    GameUi.syncPauseSave();
   }
 
   function refreshTitle() {
-    const s = data();
-    els.pilotName.value = s.name;
-    const idHint = pilotIdHint(s);
-    let sess = s.session;
-    if (sess && sess.mode === "survival") {
-      Save.clearSession();
-      sess = null;
-    }
-    syncCoopButton();
-    if (sess && sess.mode === "story") {
-      els.btnContinue.classList.remove("hidden");
-      const extra = `fase ${sess.stageId} · ${formatTime(sess.elapsed)}`;
-      els.storySave.textContent = `Partida salva (${extra}). CONTINUAR retoma de onde parou.`;
-    } else {
-      els.btnContinue.classList.add("hidden");
-      if (s.story.cleared >= Story.stages.length) {
-        els.storySave.textContent = `${s.name || "Piloto"}${idHint} · campanha completa · recorde local salvo`;
-      } else {
-        els.storySave.textContent = s.name
-          ? `${s.name}${idHint} · história na fase ${s.story.nextStage} / ${Story.stages.length} · score campanha ${s.story.campaignScore.toLocaleString("pt-BR")}`
-          : `Conta${idHint} criada. Digite um nome para gravar ranking e progresso da história.`;
-      }
-    }
+    GameUi.refreshTitle();
+  }
+
+  function formatTime(t) {
+    return GameUi.formatTime(t);
   }
 
   function fx(v) {
@@ -440,7 +374,7 @@
   }
 
   function saveRunSession() {
-    if (mode === "link" || mode === "survival") return false;
+    if (mode === "link" || mode === "survival" || mode === "devlab") return false;
     if (state !== "play" && state !== "pause") return false;
     commitName(els.pilotName.value || data().name);
     Save.saveSession(buildSessionSnapshot());
@@ -510,59 +444,8 @@
     return spec && spec.name ? spec.name : "";
   }
 
-  function escapeRankText(s) {
-    return String(s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
-  }
-
-  function fillRankOl(ol, rows) {
-    if (!ol) return;
-    ol.textContent = "";
-    if (!rows.length) {
-      const li = document.createElement("li");
-      li.textContent = "Nenhum registro ainda";
-      ol.appendChild(li);
-      return;
-    }
-    rows.forEach((e) => {
-      const li = document.createElement("li");
-      const ship = shipRankLabel(e.shipId);
-      const tag = e.pilotId && typeof Save.pilotTag === "function" ? Save.pilotTag(e.pilotId) : "";
-      const who = escapeRankText(e.name) + (tag ? " #" + tag : "");
-      let t =
-        who +
-        " — " +
-        e.score.toLocaleString("pt-BR") +
-        (e.extra ? " · " + escapeRankText(e.extra) : "") +
-        (ship ? " · " + escapeRankText(ship) : "");
-      li.textContent = t;
-      ol.appendChild(li);
-    });
-  }
-
   function fillRanks() {
-    const paint = (survival, story) => {
-      fillRankOl(els.rankSurvival, survival);
-      fillRankOl(els.rankStory, story);
-    };
-    if (els.rankNote) els.rankNote.textContent = "Carregando ranking global…";
-    const s = data();
-    paint(dedupeLocalBoard(s.survivalBoard), dedupeLocalBoard(s.storyBoard));
-    if (typeof Cloud === "undefined") {
-      if (els.rankNote) els.rankNote.textContent = "Ranking só neste aparelho.";
-      return;
-    }
-    Cloud.boards().then((boards) => {
-      if (state !== "ranks") return;
-      if (!boards || !boards.ok) {
-        if (els.rankNote) els.rankNote.textContent = "Nuvem offline — mostrando só este aparelho.";
-        return;
-      }
-      if (els.rankNote) els.rankNote.textContent = "Top 10 global (melhor score por piloto).";
-      paint(boards.survival, boards.story);
-    });
+    GameUi.fillRanks();
   }
 
   function linkHost() {
@@ -574,7 +457,11 @@
   }
 
   function likeSurvival() {
-    return mode === "survival" || linkHost();
+    return mode === "survival" || mode === "devlab" || linkHost();
+  }
+
+  function likeDevLab() {
+    return mode === "devlab";
   }
 
   function pilotTarget(ent) {
@@ -748,12 +635,13 @@
     comboGraceLeft = 0;
     comboWasLocked = false;
     survivalMegaTypeId = "titan";
-    spawningEnabled = true;
+    spawningEnabled = !likeDevLab();
     if (typeof EasterEggStars !== "undefined") EasterEggStars.reset();
     AudioFx.bossWarningStop();
     AudioFx.beamLaserStop();
     if (els.bossHudMega) els.bossHudMega.classList.add("hidden");
     if (mode === "link" && !linkHost()) return;
+    if (likeDevLab()) return;
     const n = mode === "story" ? 3 : 4;
     for (let i = 0; i < n; i++) {
       const p = spawnEdge(w, h, 80);
@@ -784,6 +672,65 @@
     refreshTitle();
   }
 
+  function parseDevFight(spec) {
+    const parts = String(spec || "").split(":");
+    const type = parts[0] === "mega" ? "mega" : "boss";
+    const id = parts[1] || (type === "mega" ? "titan" : "mini_rock");
+    const names = {
+      titan: "TITAN HEXAGONAL",
+      prisma: "PRISMA",
+      orbita: "ÓRBITA",
+      mini_rock: "FRAGMENTO-ALFA",
+      mini_hunter: "INTERCEPTADOR",
+      cruiser: "CRUZADOR",
+      core: "NÚCLEO",
+    };
+    return { type, id, label: names[id] || id.toUpperCase() };
+  }
+
+  function openDevLab() {
+    if (!devLabUnlocked()) return;
+    AudioFx.resume();
+    commitName(els.pilotName.value);
+    state = "menu";
+    showView("dev");
+  }
+
+  function pickDevFight(spec) {
+    if (!devLabUnlocked()) return;
+    pendingDevFight = parseDevFight(spec);
+    openHangar("devlab");
+  }
+
+  function startDevLab() {
+    if (!devLabUnlocked()) {
+      goMenu();
+      return;
+    }
+    AudioFx.resume();
+    commitName(els.pilotName.value);
+    mode = "devlab";
+    score = 0;
+    stageStartScore = 0;
+    lastBossWave = 9999;
+    resetArena();
+    setPilotSlot(player, "");
+    wave = 12;
+    elapsed = 0;
+    spawningEnabled = false;
+    rocks.length = 0;
+    drainEnemies(enemies);
+    bosses.length = 0;
+    if (els.btnSaveScore) els.btnSaveScore.classList.add("hidden");
+    if (els.overNameRow) els.overNameRow.classList.add("hidden");
+    state = "play";
+    hideOverlay();
+    els.hud.classList.remove("hidden");
+    refreshTitle();
+    const fight = pendingDevFight || parseDevFight("mega:titan");
+    if (fight.type === "mega") announceSurvivalMega(fight.id);
+    else spawnBoss(fight.id);
+  }
 
   function openStoryBrief() {
     AudioFx.resume();
@@ -942,11 +889,14 @@
     } else if (mode === "story") {
       persistStory({ nextStage: stageId, campaignScore: stageStartScore });
       els.overText.textContent = `Fase ${stageId} · score da run ${score.toLocaleString("pt-BR")} · ao tentar de novo você volta ao início desta fase`;
+    } else if (likeDevLab()) {
+      const who = pendingDevFight && pendingDevFight.label ? pendingDevFight.label : "alvo";
+      els.overText.textContent = `Lab DEV · ${who} · ${player.shipName || selectedShipId} · ${formatTime(elapsed)} · ranking desligado`;
     } else {
       els.overText.textContent = `Score ${score.toLocaleString("pt-BR")} · onda ${wave} · ${formatTime(elapsed)}`;
     }
-    if (els.btnSaveScore) els.btnSaveScore.classList.toggle("hidden", mode === "link");
-    if (els.overNameRow) els.overNameRow.classList.toggle("hidden", mode === "link");
+    if (els.btnSaveScore) els.btnSaveScore.classList.toggle("hidden", mode === "link" || likeDevLab());
+    if (els.overNameRow) els.overNameRow.classList.toggle("hidden", mode === "link" || likeDevLab());
     els.hud.classList.add("hidden");
     showView("over");
   }
@@ -1022,6 +972,7 @@
   }
 
   function maybeSpawnSurvivalBoss() {
+    if (likeDevLab()) return;
     if (!likeSurvival()) return;
     if (megaEncounterActive()) return;
     if (bosses.length) return;
@@ -1150,7 +1101,7 @@
       if (player.hp < player.maxHp) dropHeal(megaBoss.x, megaBoss.y);
       else if (Math.random() < 0.55) powers.push(new PowerUp(megaBoss.x, megaBoss.y, "shield"));
     }
-    spawningEnabled = true;
+    spawningEnabled = !likeDevLab();
     AudioFx.beamLaserStop();
     AudioFx.bossWarningStop();
   }
@@ -1162,7 +1113,7 @@
     bossDrones = [];
     bossState = "INACTIVE";
     bossIntroTimer = 0;
-    spawningEnabled = true;
+    spawningEnabled = !likeDevLab();
     if (els.bossHudMega) els.bossHudMega.classList.add("hidden");
   }
 
@@ -1230,34 +1181,7 @@
   }
 
   function updateMegaBossHud() {
-    if (!megaBoss || !els.bossHudMega) return;
-    const model = typeof megaBoss.hudModel === "function" ? megaBoss.hudModel() : null;
-    const ws = (model && model.cores) || megaBoss.weakSpots || megaBoss.subCores || [];
-    const setFill = (el, cur, max) => {
-      if (!el) return;
-      el.style.width = `${Math.max(0, Math.min(100, (cur / Math.max(1, max)) * 100))}%`;
-    };
-    const byHud = { left: ws[0], top: ws[1], right: ws[2] };
-    for (let i = 0; i < ws.length; i++) {
-      if (ws[i].hud === "left") byHud.left = ws[i];
-      if (ws[i].hud === "top") byHud.top = ws[i];
-      if (ws[i].hud === "right") byHud.right = ws[i];
-    }
-    const slots = [
-      [els.wsLeftFill, byHud.left, document.getElementById("ws-left")],
-      [els.wsTopFill, byHud.top, document.getElementById("ws-top")],
-      [els.wsRightFill, byHud.right, document.getElementById("ws-right")],
-    ];
-    for (let i = 0; i < slots.length; i++) {
-      const fill = slots[i][0];
-      const s = slots[i][1];
-      const bar = slots[i][2];
-      if (fill) setFill(fill, s && s.alive ? s.hp : 0, s ? s.maxHp : 1);
-      if (bar) bar.classList.toggle("dead", !(s && s.alive));
-    }
-    const hp = model ? model.hp : megaBoss.coreHp;
-    const hpMax = model ? model.hpMax : megaBoss.maxCoreHp;
-    if (els.bossCoreFill) els.bossCoreFill.style.width = `${Math.max(0, (hp / Math.max(1, hpMax)) * 100)}%`;
+    GameHud.updateMegaBossHud();
   }
 
   function megaBossPlayerBulletHit(i, b) {
@@ -1334,95 +1258,7 @@
   }
 
   function spawnWaveStuff(dt) {
-    if (!spawningEnabled) {
-      spawnHeal -= dt;
-      const needy = player.hp < player.maxHp || (linkHost() && remote && remote.hp < remote.maxHp);
-      if (spawnHeal <= 0 && needy) {
-        const surv = likeSurvival() ? survivalDifficulty() : null;
-        const healWait = surv ? surv.healInterval : player.hp < 40 ? 11 : 17;
-        spawnHeal = healWait + rand(0, 4);
-        if (!megaEncounterActive() && (wave < 25 || Math.random() < 0.65)) {
-          const p = spawnEdge(w, h, 60);
-          dropHeal(Math.max(80, Math.min(w - 80, p.x)), Math.max(80, Math.min(h - 80, p.y)));
-        }
-      }
-      if (mode === "story") tickStory();
-      return;
-    }
-    spawnRock -= dt;
-    spawnEnemy -= dt;
-    spawnHeal -= dt;
-    const { rockMax, enemyMax } = caps();
-    const surv = likeSurvival() ? survivalDifficulty() : null;
-    const rockRate = surv ? surv.rockRate : Math.max(1.15, 2.4 - elapsed * 0.012);
-    const enemyRate = surv ? surv.enemyRate : Math.max(2.1, 6.2 - elapsed * 0.018);
-    if (spawnRock <= 0 && rocks.length < rockMax) {
-      spawnRock = rockRate * (0.92 + Math.random() * 0.16);
-      const p = spawnEdge(w, h);
-      const bigRock =
-        (mode === "survival" || linkHost()) && wave > 8 && Math.random() < 0.35 + wave * 0.002;
-      const size = bigRock ? 3 : Math.random() < 0.45 ? 3 : Math.random() < 0.75 ? 2 : 1;
-      const toward = Math.atan2(player.y - p.y, player.x - p.x) + rand(-0.55, 0.55);
-      const spd = surv ? surv.rockSpeed * (0.9 + Math.random() * 0.25) : 36 + Math.min(wave, 12) * 5;
-      rocks.push(new Asteroid(p.x, p.y, size, Math.cos(toward) * spd, Math.sin(toward) * spd));
-    }
-    const love = emillyLove();
-    const enemyCap = love ? Math.min(22, enemyMax + 10) : enemyMax;
-    const enemyWait = love ? Math.min(enemyRate, 0.48) : enemyRate;
-    const enemyStart = mode === "story" && Story.get(stageId).type === "boss" ? 1.2 : 7;
-    if ((love || elapsed > enemyStart) && spawnEnemy <= 0 && enemies.length < enemyCap) {
-      spawnEnemy = enemyWait * (0.9 + Math.random() * 0.2);
-      const p = spawnEdge(w, h);
-      const type = pickEnemyType(surv ? surv.scale : 1 + elapsed * 0.012);
-      spawnPooledEnemy(enemies, p.x, p.y, type, surv ? surv.scale : 1);
-    }
-    const needy = player.hp < player.maxHp || (linkHost() && remote && remote.hp < remote.maxHp);
-    if (spawnHeal <= 0 && needy) {
-      const healWait = surv ? surv.healInterval : player.hp < 40 ? 11 : 17;
-      spawnHeal = healWait + rand(0, 4);
-      if (wave < 25 || Math.random() < 0.65) {
-        const p = spawnEdge(w, h, 60);
-        dropHeal(Math.max(80, Math.min(w - 80, p.x)), Math.max(80, Math.min(h - 80, p.y)));
-      }
-    }
-
-    if (likeSurvival() && spawningEnabled && !megaEncounterActive()) {
-      surgeTimer -= dt;
-      if (surgeTimer <= 0) {
-        surgeTimer = Math.max(8, 22 - wave * 0.08 - diffTier * 0.15) * (0.75 + Math.random() * 0.5);
-        if (wave >= 5) survivalSurge();
-      }
-    }
-
-    const waveLen = likeSurvival() ? Math.max(14, 22 - Math.floor(wave / 12)) : 22;
-    const newWave = 1 + Math.floor(elapsed / waveLen);
-    if (newWave !== wave) {
-      wave = newWave;
-      if (likeSurvival()) {
-        maybeSpawnSurvivalBoss();
-        if (typeof EasterEggStars !== "undefined") {
-          EasterEggStars.onWave(wave, w, h, { likeSurvival });
-        }
-      }
-    }
-
-    if (mode === "story") tickStory();
-  }
-
-  function tickStory() {
-    const st = Story.get(stageId);
-    if (st.type === "score" && stageScore >= st.target) completeStage();
-    if (st.type === "survive_boss") {
-      if (!bossPhase && elapsed >= st.duration) {
-        bossPhase = true;
-        spawnBoss(st.boss);
-      }
-    }
-    if (st.type === "boss" && elapsed > 2.2 && !bosses.length && !megaBoss && !bossPhase) {
-      bossPhase = true;
-      if (st.boss === "mega") beginMegaBossEncounter();
-      else spawnBoss(st.boss);
-    }
+    GameSpawn.wave(dt);
   }
 
   function shotMultiMode(ship) {
@@ -1444,7 +1280,7 @@
       return [aim + jitter];
     }
     if (ship.shipId === "bastiao") {
-      return shotgunFanAngles(aim, ship.shots || 5, ship.spread || 0.26);
+      return [aim, aim];
     }
     let n = ship.shots;
     const spread = ship.spread || 0.18;
@@ -1587,7 +1423,7 @@
       const b = spawnPooledBullet(bullets, sx, sy, a, ship.bulletSpeed, true, tint, dmg);
       b.shipId = ship.shipId;
       if (ship.shipId === "dardo") b.r = 2.2;
-      if (ship.shipId === "bastiao") b.r = withMulti && angles.length > 3 ? 3.6 : 4.4;
+      if (ship.shipId === "bastiao") b.r = withMulti && angles.length > 3 ? 3.6 : 4.2;
       if (ship.shipId === "lanca") {
         const mainLancaShot = !withMulti || idx === 1;
         if (mainLancaShot) {
@@ -1867,258 +1703,59 @@
   }
 
   function rememberPilot() {
-    linkName = commitName(els.pilotName.value) || "Piloto";
-    linkShip = data().shipId || selectedShipId || "lanca";
+    GameLink.rememberPilot();
   }
 
   function pilotHello() {
-    Net.send({
-      t: "hello",
-      name: linkName,
-      shipId: linkShip,
-    });
+    GameLink.pilotHello();
   }
 
   function attachMate() {
-    const mate = Net.mate();
-    if (!mate || !player || !w) return;
-    const side = Net.role() === "host" ? 0.38 : 0.62;
-    if (!remote) {
-      remote = new Player(w * (1 - side), h * 0.5, mate.shipId);
-      remoteGoal = null;
-    } else if (mate.shipId && mate.shipId !== remote.shipId) {
-      const spec = shipById(mate.shipId);
-      remote.shipId = spec.id;
-      remote.color = spec.color;
-      remote.r = spec.r;
-    }
-    remote.pilotName = mate.name;
-    setPilotSlot(remote, Net.role() === "host" ? "guest" : "host");
+    GameLink.attachMate();
   }
 
   function startHelloPulse(inLobby) {
-    clearInterval(linkHello);
-    pilotHello();
-    linkHello = setInterval(() => {
-      if (inLobby && state !== "link-lobby") {
-        clearInterval(linkHello);
-        linkHello = 0;
-        return;
-      }
-      if (!inLobby && !linkLive) {
-        clearInterval(linkHello);
-        linkHello = 0;
-        return;
-      }
-      if (!Net.mate()) {
-        pilotHello();
-        return;
-      }
-      if (inLobby) {
-        refreshLinkLobby();
-        return;
-      }
-      attachMate();
-      clearInterval(linkHello);
-      linkHello = 0;
-    }, 700);
+    GameLink.startHelloPulse(inLobby);
   }
 
   function syncShipSubtitle() {
-    if (!els.shipSubtitle) return;
-    if (pendingMode === "link-host") {
-      els.shipSubtitle.textContent = "Escolha a nave. Depois você abre a sala e decide quando iniciar.";
-    } else if (pendingMode === "link-guest") {
-      els.shipSubtitle.textContent = "Escolha a nave antes de entrar na sala de espera.";
-    } else {
-      els.shipSubtitle.textContent =
-        "Lança equilibrada. Dardo rápido e frágil. Bastião tank com shotgun.";
-    }
+    GameLink.syncShipSubtitle();
   }
 
   function refreshLinkLobby() {
-    if (!els.linkLobbyCode) return;
-    const code = Net.code() || "----";
-    els.linkLobbyCode.textContent = code;
-    const mate = Net.mate();
-    const spec = mate && mate.shipId ? shipById(mate.shipId) : null;
-    if (Net.role() === "host") {
-      els.linkLobbyStatus.textContent = mate
-        ? `${mate.name} entrou · nave ${spec ? spec.name : ""}`
-        : `Sala ${code} aberta. Passe o código para o outro piloto.`;
-      if (els.linkLobbyMate) {
-        els.linkLobbyMate.textContent = mate ? "Quando quiser, aperte INICIAR PARTIDA." : "Você pode iniciar sozinho ou esperar.";
-      }
-    } else {
-      els.linkLobbyStatus.textContent = mate
-        ? `Conectado com ${mate.name}`
-        : "Você entrou na sala.";
-      if (els.linkLobbyMate) {
-        els.linkLobbyMate.textContent = "Aguardando o dono da sala iniciar…";
-      }
-    }
+    GameLink.refreshLinkLobby();
   }
 
   function openLinkLobby() {
-    state = "link-lobby";
-    linkLive = false;
-    remote = null;
-    remoteGoal = null;
-    linkName = commitName(els.pilotName.value) || linkName || "Piloto";
-    player = new Player(w * 0.5, h * 0.5, linkShip);
-    setPilotSlot(player, Net.role() === "host" ? "host" : "guest");
-    document.body.classList.toggle("link-role-host", Net.role() === "host");
-    document.body.classList.toggle("link-role-guest", Net.role() === "guest");
-    els.hud.classList.add("hidden");
-    refreshLinkLobby();
-    showView("link-lobby");
+    GameLink.openLinkLobby();
   }
 
   function hostStartLink() {
-    if (Net.role() !== "host" || state !== "link-lobby") return;
-    Net.send({ t: "start" });
-    startLinkArena();
+    GameLink.hostStartLink();
   }
 
   function leaveLinkLobby() {
-    hangupLink();
-    pendingMode = "survival";
-    state = "link";
-    showView("link");
-    els.btnLinkHost.disabled = false;
-    els.btnLinkJoin.disabled = false;
+    GameLink.leaveLinkLobby();
   }
 
   function startLinkArena() {
-    if (linkLive) {
-      attachMate();
-      pilotHello();
-      return;
-    }
-    linkLive = true;
-    selectedShipId = linkShip;
-    mode = "link";
-    score = 0;
-    stageStartScore = 0;
-    resetArena();
-    const side = Net.role() === "host" ? 0.38 : 0.62;
-    player.x = w * side;
-    player.y = h * 0.5;
-    setPilotSlot(player, Net.role() === "host" ? "host" : "guest");
-    attachMate();
-    linkAcc = 0;
-    state = "play";
-    hideOverlay();
-    els.hud.classList.remove("hidden");
-    startHelloPulse(false);
+    GameLink.startLinkArena();
   }
 
   function openLink() {
-    if (els.btnLink && (els.btnLink.disabled || els.btnLink.classList.contains("coop-locked"))) return;
-    AudioFx.resume();
-    commitName(els.pilotName.value);
-    hangupLink();
-    state = "link";
-    els.linkCode.value = "";
-    els.linkRoom.textContent = "----";
-    els.linkStatus.textContent = "Crie ou entre com o código. Você escolhe a nave na sequência.";
-    els.btnLinkHost.disabled = false;
-    els.btnLinkJoin.disabled = false;
-    showView("link");
+    GameLink.openLink();
   }
 
   function createRoom() {
-    commitName(els.pilotName.value);
-    pendingMode = "link-host";
-    selectedShipId = data().shipId || "lanca";
-    state = "ships";
-    syncShipSubtitle();
-    paintShips();
-    showView("ships");
+    GameLink.createRoom();
   }
 
   function enterRoom() {
-    commitName(els.pilotName.value);
-    const room = els.linkCode.value.trim().toUpperCase();
-    if (room.length < 4) {
-      els.linkStatus.textContent = "O código tem 4 caracteres.";
-      return;
-    }
-    linkPendingCode = room;
-    pendingMode = "link-guest";
-    selectedShipId = data().shipId || "lanca";
-    state = "ships";
-    syncShipSubtitle();
-    paintShips();
-    showView("ships");
+    GameLink.enterRoom();
   }
 
   function onNet(type, msg) {
-    if (type === "ready") {
-      els.linkRoom.textContent = msg.code || Net.code();
-    }
-    if (type === "joined") {
-      if (state === "link-lobby" || pendingMode === "link-host" || pendingMode === "link-guest") {
-        pendingMode = "survival";
-        openLinkLobby();
-        startHelloPulse(true);
-      }
-    }
-    if (type === "peer") {
-      if (state === "link-lobby") {
-        refreshLinkLobby();
-        pilotHello();
-        return;
-      }
-      attachMate();
-      pilotHello();
-    }
-    if (type === "start" && state === "link-lobby") {
-      startLinkArena();
-    }
-    if (type === "ship" && remote) {
-      remoteGoal = {
-        x: Number(msg.x) * w,
-        y: Number(msg.y) * h,
-        aim: Number(msg.aim) || 0,
-      };
-      if (msg.shipId && msg.shipId !== remote.shipId) {
-        const spec = shipById(msg.shipId);
-        remote.shipId = spec.id;
-        remote.color = spec.color;
-        remote.r = spec.r;
-      }
-    }
-    if (type === "shot" && linkHost()) spawnRemoteShot(msg);
-    if (type === "world") applyWorld(msg);
-    if (type === "down" && (state === "play" || state === "pause")) gameOver();
-    if (type === "fail" && (state === "link" || state === "link-lobby" || (mode === "link" && !linkLive))) {
-      if (state === "link-lobby") {
-        if (els.linkLobbyStatus) els.linkLobbyStatus.textContent = msg.message || "Falha na sala.";
-        leaveLinkLobby();
-        return;
-      }
-      els.btnLinkHost.disabled = false;
-      els.btnLinkJoin.disabled = false;
-      if (els.viewLink) els.viewLink.classList.remove("hosting");
-      els.linkStatus.textContent = msg.message || "Falha na sala.";
-      state = "link";
-      showView("link");
-    }
-    if (type === "gone" && (state === "play" || state === "pause") && mode === "link") {
-      linkLive = false;
-      remote = null;
-      remoteGoal = null;
-      clearInterval(linkHello);
-      linkHello = 0;
-      state = "link";
-      els.hud.classList.add("hidden");
-      els.btnLinkHost.disabled = false;
-      els.btnLinkJoin.disabled = false;
-      if (els.viewLink) els.viewLink.classList.remove("hosting");
-      els.linkStatus.textContent = "A sala caiu. Crie de novo ou entre com o código.";
-      showView("link");
-    }
+    GameLink.onNet(type, msg);
   }
 
   function strike(ship, dmg) {
@@ -2153,10 +1790,18 @@
   }
 
   function grantPower(ship, power) {
-    if (power.type === "rapid") ship.rapid = 6;
-    if (power.type === "shield") ship.shield = 8 + (shipPerks(ship.shipId).shieldBonus || 0);
+    if (power.type === "rapid") {
+      ship.rapid = 6;
+      ship.rapidMax = 6;
+    }
+    if (power.type === "shield") {
+      const sec = 8 + (shipPerks(ship.shipId).shieldBonus || 0);
+      ship.shield = sec;
+      ship.shieldMax = sec;
+    }
     if (power.type === "multi") {
       ship.multi = 7;
+      ship.multiMax = 7;
       if (ship === player) {
         shake = Math.max(shake, 13);
         rumble(100, 0.5);
@@ -2166,173 +1811,7 @@
   }
 
   function collide() {
-    const { rockMax } = caps();
-    for (let i = bullets.length - 1; i >= 0; i--) {
-      const b = bullets[i];
-      if (b.ghost) continue;
-      if (!b.fromPlayer) {
-        const ships = linkHost() && remote ? [player, remote] : [player];
-        for (let s = 0; s < ships.length; s++) {
-          const ship = ships[s];
-          if (dist2(b, ship) < (b.r + ship.r) * (b.r + ship.r)) {
-            cutBullet(i);
-            strike(ship, b.dmg || 16);
-            break;
-          }
-        }
-        continue;
-      }
-      let hit = false;
-      for (let r = rocks.length - 1; r >= 0; r--) {
-        const rock = rocks[r];
-        if (dist2(b, rock) < (b.r + rock.r) * (b.r + rock.r)) {
-          const bd = b.dmg || 16;
-          rock.hp = Math.max(0, rock.hp - bd / 16);
-          burst(b.x, b.y, "#ffb347", 6, 140);
-          if (rock.hp <= 0) {
-            AudioFx.explode(rock.size);
-            addScore(40 * rock.size, rock.x, rock.y, { shipId: b.shipId });
-            const bits = rock.split();
-            rocks.splice(r, 1);
-            if (rocks.length + bits.length <= rockMax + 2) rocks.push(...bits);
-            burst(rock.x, rock.y, "#ffb347", 14 + rock.size * 4, 200);
-            const chainRock = b.shipId === "lanca" && b.lancaFromShip && !b.lancaDuplicated;
-            if (chainRock) {
-              lancaDuplicateOnHit(b, null);
-              hit = true;
-              break;
-            }
-            cutBullet(i);
-            hit = true;
-            break;
-          }
-          if (b.pierce > 0) {
-            b.pierce -= 1;
-            continue;
-          }
-          cutBullet(i);
-          hit = true;
-          break;
-        }
-      }
-      if (hit) continue;
-      for (let e = enemies.length - 1; e >= 0; e--) {
-        const en = enemies[e];
-        if (dist2(b, en) < (b.r + en.r) * (b.r + en.r)) {
-          if (b.lancaIgnoreT > 0 && b.lancaIgnoreNid === en.nid) continue;
-          const bd = b.dmg || 16;
-          const chainNow = b.shipId === "lanca" && b.lancaFromShip && !b.lancaDuplicated;
-          en.hp -= bd / 16;
-          burst(b.x, b.y, "#ff4d9a", 5, 160);
-          if (en.hp <= 0) {
-            AudioFx.explode(2);
-            const big = (en.score || 0) >= 220 || en.type === "block" || en.type === "orbit";
-            addScore(en.score || 120, en.x, en.y, { enemy: true, shipId: b.shipId });
-            releaseEnemyAt(e);
-            burst(en.x, en.y, "#c084fc", 16, 240);
-            rumble(40, 0.2);
-            if (big) {
-              shake = Math.max(shake, 6);
-              bumpHitStop(HIT_STOP_BIG_MS);
-            }
-          }
-          if (chainNow) {
-            lancaDuplicateOnHit(b, en);
-            hit = true;
-            break;
-          }
-          cutBullet(i);
-          hit = true;
-          break;
-        }
-      }
-      if (hit) continue;
-      if (megaBossPlayerBulletHit(i, b)) continue;
-      for (let k = bosses.length - 1; k >= 0; k--) {
-        const boss = bosses[k];
-        if (dist2(b, boss) < (b.r + boss.r) * (b.r + boss.r)) {
-          cutBullet(i);
-          const bd = b.dmg || 16;
-          boss.hp = Math.max(0, boss.hp - bd / 16);
-          burst(b.x, b.y, boss.color, 8, 160);
-          if (boss.hp <= 0) {
-            AudioFx.explode(4);
-            addScore(boss.score, boss.x, boss.y, { boss: true, shipId: b.shipId });
-            dropHeal(boss.x, boss.y);
-            burst(boss.x, boss.y, boss.color, 28, 280);
-            rumble(200, 0.7);
-            shake = Math.max(shake, 12);
-            bumpHitStop(HIT_STOP_BOSS_MS);
-            bosses.splice(k, 1);
-            if (mode === "story" && (Story.get(stageId).type === "boss" || bossPhase)) completeStage();
-          }
-          break;
-        }
-      }
-    }
-
-    const bodyShips = linkHost() && remote ? [player, remote] : [player];
-    for (const rock of rocks) {
-      bodyShips.forEach((ship) => {
-        if (dist2(rock, ship) < (rock.r * 0.85 + ship.r) * (rock.r * 0.85 + ship.r)) strike(ship, 16);
-      });
-    }
-    if (!emillyLove()) {
-      for (const en of enemies) {
-        bodyShips.forEach((ship) => {
-          if (dist2(en, ship) < (en.r + ship.r) * (en.r + ship.r)) strike(ship, 14);
-        });
-      }
-    }
-    for (const boss of bosses) {
-      bodyShips.forEach((ship) => {
-        if (dist2(boss, ship) < (boss.r * 0.8 + ship.r) * (boss.r * 0.8 + ship.r)) strike(ship, 20);
-      });
-    }
-    if (megaBoss && (bossState === "INTRO" || bossState === "FIGHT")) {
-      bodyShips.forEach((ship) => {
-        if (dist2(megaBoss, ship) < (megaBoss.r * 0.85 + ship.r) * (megaBoss.r * 0.85 + ship.r)) strike(ship, 22);
-      });
-    }
-    for (let di = bossDrones.length - 1; di >= 0; di--) {
-      const dr = bossDrones[di];
-      let hitDrone = false;
-      for (let si = 0; si < bodyShips.length && !hitDrone; si++) {
-        const ship = bodyShips[si];
-        if (dist2(dr, ship) < (dr.r + ship.r) * (dr.r + ship.r)) {
-          if (dr.kind === "kamikaze") {
-            strike(ship, 30);
-            burst(dr.x, dr.y, "#ff3355", 14, 240);
-            bossDrones.splice(di, 1);
-            AudioFx.explode(2);
-          } else {
-            strike(ship, 8);
-          }
-          hitDrone = true;
-        }
-      }
-    }
-    for (let i = powers.length - 1; i >= 0; i--) {
-      const p = powers[i];
-      let took = false;
-      if (dist2(p, player) < (p.r + player.r) * (p.r + player.r)) {
-        grantPower(player, p);
-        took = true;
-        if (p.type === "heal") AudioFx.heal();
-        else AudioFx.power();
-      }
-      if (linkHost() && remote && dist2(p, remote) < (p.r + remote.r) * (p.r + remote.r)) {
-        grantPower(remote, p);
-        took = true;
-      }
-      if (took) powers.splice(i, 1);
-    }
-  }
-
-  function formatTime(t) {
-    const m = Math.floor(t / 60);
-    const s = Math.floor(t % 60);
-    return `${m}:${String(s).padStart(2, "0")}`;
+    GameCollide.run();
   }
 
   function handleOverlayInput(input) {
@@ -2460,73 +1939,7 @@
   }
 
   function hud() {
-    els.score.textContent = score.toLocaleString("pt-BR");
-    const decaying = combo > 0 && comboSinceHit > COMBO_IDLE_GRACE && !comboLocked();
-    els.combo.textContent =
-      `x${multiplier()}` + (combo > 1 ? `  (${combo})` : "") + (decaying ? " ▾" : "");
-    if (els.combo && els.combo.parentElement) {
-      els.combo.parentElement.classList.toggle("combo-decay", decaying);
-    }
-    els.hp.style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
-    if (els.hpNum) els.hpNum.textContent = `${Math.max(0, Math.ceil(player.hp))}`;
-    if (els.shipName) els.shipName.textContent = player.shipName || "LANÇA";
-    els.time.textContent = formatTime(elapsed);
-    if (mode === "story") {
-      const st = Story.get(stageId);
-      els.wave.textContent = `FASE ${st.id} · ${st.title}`;
-      els.objective.textContent = Story.objectiveText(st, {
-        score: stageScore,
-        elapsed,
-        bossPhase,
-        bossAlive: bosses.length > 0 || megaEncounterActive(),
-        bossName: (bosses[0] && bosses[0].name) || (megaBoss && megaBoss.name),
-      });
-    } else if (mode === "link") {
-      els.wave.textContent = `ONDA ${wave} · T${diffTier}`;
-      const mate = remote && remote.pilotName ? remote.pilotName : "PARCEIRO";
-      els.objective.textContent = bosses.length
-        ? `${mate} · BOSS: ${bosses[0].name}`
-        : `${mate} · SOBREVIVÊNCIA`;
-    } else {
-      els.wave.textContent = `ONDA ${wave} · T${diffTier}`;
-      if (bossState === "WARN" && typeof SurvivalMega !== "undefined") {
-        const def = SurvivalMega.def(survivalMegaTypeId);
-        els.objective.textContent = `MEGA: ${def.name}`;
-      } else if (megaBoss && megaBoss.survivalMode && bossState === "FIGHT") {
-        const vLeft = SurvivalMega.getVulnerableLeft();
-        const ph = SurvivalMega.getPhase();
-        els.objective.textContent =
-          vLeft > 0
-            ? `NÚCLEO EXPOSTO ${vLeft.toFixed(1)}s · F${ph}`
-            : `FASE ${ph} — destrua os vitals`;
-      } else {
-        const eggObj =
-          typeof EasterEggStars !== "undefined" ? EasterEggStars.objectiveOverride() : null;
-        els.objective.textContent =
-          eggObj ||
-          (bosses.length
-            ? `BOSS: ${bosses[0].name}`
-            : `PRESSÃO ${(1 + wave * 0.045 + elapsed * 0.0055).toFixed(1)} · + cura · surtos`);
-      }
-    }
-    els.pad.textContent = Input.status();
-    if (megaBoss && (bossState === "INTRO" || bossState === "FIGHT" || bossState === "OUTRO")) {
-      if (els.bossHud) els.bossHud.classList.add("hidden");
-      if (els.bossHudMega) els.bossHudMega.classList.remove("hidden");
-      if (els.bossMegaTitle) {
-        const sub = megaBoss.displaySubtitle ? ` — ${megaBoss.displaySubtitle.toUpperCase()}` : "";
-        els.bossMegaTitle.textContent = `${megaBoss.name || "MEGA"}${sub}`;
-      }
-      updateMegaBossHud();
-    } else if (bosses[0]) {
-      if (els.bossHud) els.bossHud.classList.remove("hidden");
-      els.bossName.textContent = bosses[0].name;
-      if (els.bossHp) els.bossHp.style.width = `${Math.max(0, (bosses[0].hp / bosses[0].maxHp) * 100)}%`;
-      if (els.bossHudMega) els.bossHudMega.classList.add("hidden");
-    } else {
-      if (els.bossHud) els.bossHud.classList.add("hidden");
-      if (els.bossHudMega) els.bossHudMega.classList.add("hidden");
-    }
+    GameHud.paint();
   }
 
   function draw() {
@@ -2728,6 +2141,10 @@
       openLinkLobby();
       return;
     }
+    if (pendingMode === "devlab") {
+      startDevLab();
+      return;
+    }
     startSurvival(true);
   }
 
@@ -2744,12 +2161,25 @@
     });
     els.btnStory.addEventListener("click", () => openHangar("story"));
     els.btnSurvival.addEventListener("click", () => openHangar("survival"));
+    if (els.btnDev) els.btnDev.addEventListener("click", openDevLab);
+    if (els.btnDevBack) els.btnDevBack.addEventListener("click", goMenu);
+    if (els.viewDev) {
+      els.viewDev.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("[data-dev-fight]");
+        if (!btn) return;
+        pickDevFight(btn.dataset.devFight);
+      });
+    }
     els.btnShipGo.addEventListener("click", confirmShip);
     els.btnShipBack.addEventListener("click", () => {
       if (pendingMode === "link-host" || pendingMode === "link-guest") {
         pendingMode = "survival";
         state = "link";
         showView("link");
+        return;
+      }
+      if (pendingMode === "devlab") {
+        openDevLab();
         return;
       }
       goMenu();
@@ -2804,7 +2234,7 @@
       goMenu();
     });
     els.btnSaveScore.addEventListener("click", () => {
-      if (mode === "link") return;
+      if (mode === "link" || likeDevLab()) return;
       const name = commitName(els.overName.value);
       const shipId = data().shipId;
       const sig = saveRunSignature(name);
@@ -2826,6 +2256,7 @@
     });
     els.btnRetry.addEventListener("click", () => {
       if (mode === "story") startStoryStage(stageId);
+      else if (likeDevLab()) startDevLab();
       else startSurvival();
     });
     els.btnOverMenu.addEventListener("click", goMenu);
@@ -2853,91 +2284,179 @@
     els.pilotName.addEventListener("change", () => commitName(els.pilotName.value));
   }
 
+  function wireGameBridge() {
+    GameBridge.patch({
+      getEls: () => els,
+      getCanvas: () => canvas,
+      getState: () => state,
+      setState: (v) => {
+        state = v;
+      },
+      getMode: () => mode,
+      setMode: (v) => {
+        mode = v;
+      },
+      getW: () => w,
+      getH: () => h,
+      getPlayer: () => player,
+      setPlayer: (p) => {
+        player = p;
+      },
+      getRemote: () => remote,
+      setRemote: (r) => {
+        remote = r;
+      },
+      getRemoteGoal: () => remoteGoal,
+      setRemoteGoal: (g) => {
+        remoteGoal = g;
+      },
+      getBullets: () => bullets,
+      getRocks: () => rocks,
+      getEnemies: () => enemies,
+      getBosses: () => bosses,
+      getPowers: () => powers,
+      getBossDrones: () => bossDrones,
+      getMegaBoss: () => megaBoss,
+      getBossState: () => bossState,
+      getBossPhase: () => bossPhase,
+      setBossPhase: (v) => {
+        bossPhase = v;
+      },
+      getScore: () => score,
+      setScore: (v) => {
+        score = v;
+      },
+      getStageScore: () => stageScore,
+      getStageId: () => stageId,
+      getElapsed: () => elapsed,
+      getWave: () => wave,
+      setWave: (v) => {
+        wave = v;
+      },
+      getDiffTier: () => diffTier,
+      getCombo: () => combo,
+      getComboSinceHit: () => comboSinceHit,
+      getSpawningEnabled: () => spawningEnabled,
+      getSpawnRock: () => spawnRock,
+      setSpawnRock: (v) => {
+        spawnRock = v;
+      },
+      getSpawnEnemy: () => spawnEnemy,
+      setSpawnEnemy: (v) => {
+        spawnEnemy = v;
+      },
+      getSpawnHeal: () => spawnHeal,
+      setSpawnHeal: (v) => {
+        spawnHeal = v;
+      },
+      getSurgeTimer: () => surgeTimer,
+      setSurgeTimer: (v) => {
+        surgeTimer = v;
+      },
+      getLinkLive: () => linkLive,
+      setLinkLive: (v) => {
+        linkLive = v;
+      },
+      getLinkName: () => linkName,
+      setLinkName: (v) => {
+        linkName = v;
+      },
+      getLinkShip: () => linkShip,
+      setLinkShip: (v) => {
+        linkShip = v;
+      },
+      getLinkAcc: () => linkAcc,
+      setLinkAcc: (v) => {
+        linkAcc = v;
+      },
+      getPendingMode: () => pendingMode,
+      setPendingMode: (v) => {
+        pendingMode = v;
+      },
+      getPendingDevFight: () => pendingDevFight,
+      getSelectedShipId: () => selectedShipId,
+      setSelectedShipId: (v) => {
+        selectedShipId = v;
+      },
+      getLinkPendingCode: () => linkPendingCode,
+      setLinkPendingCode: (v) => {
+        linkPendingCode = v;
+      },
+      setStageStartScore: (v) => {
+        stageStartScore = v;
+      },
+      getSurvivalMegaTypeId: () => survivalMegaTypeId,
+      COMBO_IDLE_GRACE,
+      HIT_STOP_BIG_MS,
+      HIT_STOP_BOSS_MS,
+      data,
+      devLabUnlocked,
+      dedupeLocalBoard,
+      shipRankLabel,
+      armLoop,
+      caps,
+      linkHost,
+      linkGuest,
+      likeSurvival,
+      likeDevLab,
+      emillyLove,
+      megaEncounterActive,
+      comboLocked,
+      multiplier,
+      survivalDifficulty,
+      strike,
+      grantPower,
+      addScore,
+      cutBullet,
+      releaseEnemyAt,
+      completeStage,
+      megaBossPlayerBulletHit,
+      lancaDuplicateOnHit,
+      burst,
+      rumble,
+      bumpHitStop,
+      bumpShake: (n) => {
+        shake = Math.max(shake, n);
+      },
+      dropHeal,
+      spawnBoss,
+      beginMegaBossEncounter,
+      maybeSpawnSurvivalBoss,
+      survivalSurge,
+      commitName,
+      hangupLink,
+      resetArena,
+      gameOver,
+      applyWorld,
+      spawnRemoteShot,
+      paintShips,
+      setPilotSlot,
+      clearLinkHello: () => {
+        clearInterval(linkHello);
+        linkHello = 0;
+      },
+      setLinkHello: (id) => {
+        linkHello = id;
+      },
+    });
+  }
+
   function init() {
     canvas = document.getElementById("game");
     ctx = canvas.getContext("2d");
-    els.overlay = document.getElementById("overlay");
-    els.hud = document.getElementById("hud");
-    els.score = document.getElementById("score");
-    els.combo = document.getElementById("combo");
-    els.hp = document.getElementById("hp-bar");
-    els.hpNum = document.getElementById("hp-num");
-    els.shipName = document.getElementById("ship-name");
-    els.shipGrid = document.getElementById("ship-grid");
-    els.btnShipGo = document.getElementById("btn-ship-go");
-    els.btnShipBack = document.getElementById("btn-ship-back");
-    els.time = document.getElementById("time");
-    els.wave = document.getElementById("wave");
-    els.objective = document.getElementById("objective");
-    els.pad = document.getElementById("pad-status");
-    els.flash = document.getElementById("combo-flash");
-    els.menuPad = document.getElementById("menu-pad");
-    els.pilotName = document.getElementById("pilot-name");
-    els.storySave = document.getElementById("story-save");
-    els.btnStory = document.getElementById("btn-story");
-    els.btnSurvival = document.getElementById("btn-survival");
-    els.btnLink = document.getElementById("btn-link");
-    els.btnLinkHost = document.getElementById("btn-link-host");
-    els.btnLinkJoin = document.getElementById("btn-link-join");
-    els.btnLinkBack = document.getElementById("btn-link-back");
-    els.linkCode = document.getElementById("link-code");
-    els.linkRoom = document.getElementById("link-room");
-    els.linkStatus = document.getElementById("link-status");
-    els.viewLink = document.getElementById("view-link");
-    els.linkLobbyCode = document.getElementById("link-lobby-code");
-    els.linkLobbyStatus = document.getElementById("link-lobby-status");
-    els.linkLobbyMate = document.getElementById("link-lobby-mate");
-    els.btnLinkStart = document.getElementById("btn-link-start");
-    els.btnLinkLobbyBack = document.getElementById("btn-link-lobby-back");
-    els.shipSubtitle = document.getElementById("ship-subtitle");
-    els.btnContinue = document.getElementById("btn-continue");
-    els.btnRanks = document.getElementById("btn-ranks");
-    els.btnEnter = document.getElementById("btn-enter");
-    els.btnHelp = document.getElementById("btn-help");
-    els.btnHelpBack = document.getElementById("btn-help-back");
-    els.btnOptions = document.getElementById("btn-options");
-    els.btnPauseOptions = document.getElementById("btn-pause-options");
-    els.btnOptBack = document.getElementById("btn-opt-back");
-    els.btnOptLayout = document.getElementById("btn-opt-layout");
-    els.btnOptReset = document.getElementById("btn-opt-reset");
-    els.btnOptTest = document.getElementById("btn-opt-test");
-    els.briefKicker = document.getElementById("brief-kicker");
-    els.briefTitle = document.getElementById("brief-title");
-    els.briefText = document.getElementById("brief-text");
-    els.briefGoal = document.getElementById("brief-goal");
-    els.btnBriefGo = document.getElementById("btn-brief-go");
-    els.btnBriefBack = document.getElementById("btn-brief-back");
-    els.rankSurvival = document.getElementById("rank-survival");
-    els.rankStory = document.getElementById("rank-story");
-    els.btnRanksBack = document.getElementById("btn-ranks-back");
-    els.btnResume = document.getElementById("btn-resume");
-    els.btnPauseSave = document.getElementById("btn-pause-save");
-    els.btnPauseMenu = document.getElementById("btn-pause-menu");
-    els.overText = document.getElementById("over-text");
-    els.overName = document.getElementById("over-name");
-    els.overNameRow = document.getElementById("over-name-row");
-    els.btnSaveScore = document.getElementById("btn-save-score");
-    els.rankNote = document.getElementById("rank-note");
-    els.btnRetry = document.getElementById("btn-retry");
-    els.btnOverMenu = document.getElementById("btn-over-menu");
-    els.saveMsg = document.getElementById("save-msg");
-    els.clearText = document.getElementById("clear-text");
-    els.btnNext = document.getElementById("btn-next");
-    els.btnClearMenu = document.getElementById("btn-clear-menu");
-    els.winText = document.getElementById("win-text");
-    els.winName = document.getElementById("win-name");
-    els.btnWinSave = document.getElementById("btn-win-save");
-    els.btnWinMenu = document.getElementById("btn-win-menu");
-    els.winMsg = document.getElementById("win-msg");
-    els.bossHud = document.getElementById("boss-hud");
-    els.bossName = document.getElementById("boss-name");
-    els.bossHp = document.getElementById("boss-hp");
-    els.bossHudMega = document.getElementById("boss-hud-mega");
-    els.bossMegaTitle = document.getElementById("boss-mega-title");
-    els.wsLeftFill = document.getElementById("ws-left-fill");
-    els.wsTopFill = document.getElementById("ws-top-fill");
-    els.wsRightFill = document.getElementById("ws-right-fill");
-    els.bossCoreFill = document.getElementById("boss-core-fill");
+    els = GameUi.collectElements();
+    GameUi.install({
+      getEls: () => els,
+      getCanvas: () => canvas,
+      getState: () => state,
+      getMode: () => mode,
+      armLoop,
+      data,
+      devLabUnlocked,
+      dedupeLocalBoard,
+      shipRankLabel,
+    });
+    wireGameBridge();
 
     Input.attach(canvas);
     Settings.bind();
@@ -2950,6 +2469,13 @@
       window.visualViewport.addEventListener("scroll", resize);
     }
     bind();
+    const afterDevGate = () => {
+      refreshTitle();
+      syncCoopButton();
+    };
+    if (typeof DevAccess !== "undefined") {
+      DevAccess.consumeUrlUnlock().then(afterDevGate);
+    }
     if (typeof EasterEggStars !== "undefined") {
       EasterEggStars.bind({
         burst(x, y, color, n, speed) {
@@ -2990,5 +2516,4 @@
 
   const boot = () => Game.init();
   window.SpaceSurvivor = Object.freeze({ start: boot });
-  window.Game = { init: boot };
 })();

@@ -436,6 +436,52 @@ body:not(.hud-edit) #boss-hud:not(.hidden) + #boss-hud-mega:not(.hidden) {
   min-width: 148px;
 }
 
+.buff-timers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  min-width: 9.5rem;
+  max-width: 12rem;
+}
+
+.buff-timers.hidden {
+  display: none;
+}
+
+.buff-chip {
+  display: grid;
+  grid-template-columns: 1.1rem 1fr auto;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+}
+
+.buff-tag {
+  font-weight: 700;
+}
+
+.buff-track {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.buff-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.08s linear;
+}
+
+.buff-sec {
+  color: rgba(200, 220, 255, 0.85);
+  font-variant-numeric: tabular-nums;
+  min-width: 2.4rem;
+  text-align: right;
+}
+
 .vital .label {
   color: #ff8ab8;
 }
@@ -760,6 +806,15 @@ body[data-platform="desktop"] #btn-ranks-back:active {
 
 .btn-row.quiet {
   margin-top: -8px;
+}
+
+.dev-lab-label {
+  margin: 4px 0 8px;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-align: center;
 }
 
 .help-grid {

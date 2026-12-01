@@ -29,7 +29,7 @@
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icons/icon-192.png" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="css/style.css?v=47" />
+    <link rel="stylesheet" href="css/style.css?v=49" />
   </head>
   <body>
     <div id="app">
@@ -44,6 +44,14 @@
               <div id="hp-bar"></div>
             </div>
             <span id="ship-name">Lança</span>
+            <div
+              id="buff-timers"
+              class="buff-timers hidden"
+              data-hud="buffs"
+              data-layout="buffs"
+              data-label="Buffs"
+              aria-live="polite"
+            ></div>
           </div>
           <div id="wave" data-hud="wave" data-layout="wave" data-label="Onda">ONDA 1</div>
           <div id="objective" data-hud="objective" data-layout="objective" data-label="Objetivo">SOBREVIVA</div>
@@ -123,6 +131,7 @@
             <button id="btn-ranks" type="button" class="ghost">RANKING</button>
             <button id="btn-options" type="button" class="ghost">CONFIGURAÇÕES</button>
             <button id="btn-help" type="button" class="ghost">COMO JOGAR</button>
+            <button id="btn-dev" type="button" class="ghost hidden">ÁREA DEV</button>
           </div>
 
           <p id="story-save" class="menu-pad"></p>
@@ -145,6 +154,28 @@
           <div class="btn-row">
             <button id="btn-link-join" type="button">ENTRAR COM O CÓDIGO</button>
             <button id="btn-link-back" type="button" class="ghost">VOLTAR</button>
+          </div>
+        </div>
+
+        <div class="panel hidden" data-view="dev" id="view-dev">
+          <p class="kicker">SÓ NESTA BRANCH</p>
+          <h1>ÁREA DEV</h1>
+          <p class="subtitle">Arena vazia, sem ranking e sem ondas. Escolha o alvo; no hangar você troca a nave.</p>
+          <p class="dev-lab-label">Mega bosses (sobrevivência)</p>
+          <div class="btn-row">
+            <button type="button" data-dev-fight="mega:titan">TITAN</button>
+            <button type="button" data-dev-fight="mega:prisma">PRISMA</button>
+            <button type="button" data-dev-fight="mega:orbita">ÓRBITA</button>
+          </div>
+          <p class="dev-lab-label">Bosses da história</p>
+          <div class="btn-row">
+            <button type="button" data-dev-fight="boss:mini_rock">FRAGMENTO-ALFA</button>
+            <button type="button" data-dev-fight="boss:mini_hunter">INTERCEPTADOR</button>
+            <button type="button" data-dev-fight="boss:cruiser">CRUZADOR</button>
+            <button type="button" data-dev-fight="boss:core">NÚCLEO</button>
+          </div>
+          <div class="btn-row">
+            <button id="btn-dev-back" type="button" class="ghost">VOLTAR</button>
           </div>
         </div>
 
@@ -346,20 +377,28 @@
     <script src="js/platform.js?v=39"></script>
     <script src="js/help-controls.js?v=1"></script>
     <script src="js/touch.js?v=40"></script>
-    <script src="js/entities.js?v=58"></script>
-    <script src="js/save.js?v=50"></script>
-    <script src="js/integrity.js?v=1"></script>
+    <script src="js/entities.js?v=59"></script>
+    <script src="js/save.js?v=51"></script>
+    <script src="js/dev/dev-lab-defaults.js?v=1"></script>
+    <script src="js/dev/dev-access.js?v=2"></script>
+    <script src="js/integrity.js?v=2"></script>
     <script src="js/cloud.js?v=54"></script>
     <script src="js/settings.js?v=40"></script>
     <script src="js/story.js?v=39"></script>
     <script src="js/net.js?v=39"></script>
-    <script src="js/megaboss-titan.js?v=49"></script>
-    <script src="js/megaboss-survival.js?v=45"></script>
-    <script src="js/megaboss-prisma.js?v=46"></script>
-    <script src="js/megaboss-orbita.js?v=46"></script>
+    <script src="js/megaboss/megaboss-titan.js?v=49"></script>
+    <script src="js/megaboss/megaboss-survival.js?v=45"></script>
+    <script src="js/megaboss/megaboss-prisma.js?v=46"></script>
+    <script src="js/megaboss/megaboss-orbita.js?v=46"></script>
     <script src="js/easter-egg-stars.js?v=8"></script>
-    <script src="js/game.js?v=69"></script>
-    <script src="js/main.js?v=42"></script>
+    <script src="js/game/game-bridge.js?v=1"></script>
+    <script src="js/game/game-ui.js?v=1"></script>
+    <script src="js/game/game-hud.js?v=2"></script>
+    <script src="js/game/game-collide.js?v=1"></script>
+    <script src="js/game/game-spawn.js?v=1"></script>
+    <script src="js/game/game-link.js?v=1"></script>
+    <script src="js/game.js?v=75"></script>
+    <script src="js/main.js?v=43"></script>
     <script>
       if ("serviceWorker" in navigator) {
         let swRefreshing = false;
@@ -368,7 +407,7 @@
           swRefreshing = true;
           window.location.reload();
         });
-        navigator.serviceWorker.register("sw.js?v=64", { updateViaCache: "none" });
+        navigator.serviceWorker.register("sw.js?v=68", { updateViaCache: "none" });
       }
     </script>
   </body>

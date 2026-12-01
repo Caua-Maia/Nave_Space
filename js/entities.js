@@ -519,7 +519,7 @@ function megaBeamDamage(ship, amount) {
   ship.iframes = prev;
 }
 
-/* MegaBoss (Titan Hexagonal) vive em js/megaboss-titan.js */
+/* Mega bosses: js/megaboss/*.js */
 
 class BossDrone {
   constructor(x, y, kind, target) {
@@ -962,17 +962,17 @@ const SHIP_ROSTER = [
   {
     id: "bastiao",
     name: "Bastião",
-    blurb: "Shotgun pesada. 5 tiros, 600 ms, 4 dano cada. Errou, espera. T: hex.",
+    blurb: "Tank. 2 tiros retos, 600 ms, 10 dano cada. T: rajada hex (vértices).",
     hp: 300,
     speed: 272,
-    acc: 680,
+    acc: 1500,
     r: 21,
-    fireRateMs: 600,
+    fireRateMs: 500,
     gap: 0.6,
-    shots: 5,
-    spread: 0.26,
-    bulletSpeed: 500,
-    bulletDmg: 4,
+    shots: 2,
+    spread: 0,
+    bulletSpeed: 400,
+    bulletDmg: 100,
     color: "#ffb347",
   },
 ];
@@ -1052,6 +1052,9 @@ class Player {
     this.rapid = 0;
     this.shield = 0;
     this.multi = 0;
+    this.rapidMax = 0;
+    this.shieldMax = 0;
+    this.multiMax = 0;
     this.starBlessing = 0;
     this.comboGuardReady = 0;
     this.survivalScoreAcc = 0;

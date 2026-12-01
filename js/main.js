@@ -4,11 +4,7 @@ window.addEventListener("load", () => {
       window.SpaceSurvivor.start();
       return;
     }
-    if (typeof Game !== "undefined" && typeof Game.init === "function") {
-      Game.init();
-      return;
-    }
-    throw new Error("Boot do jogo indisponível (scripts incompletos ou cache antigo)");
+    throw new Error("Boot indisponível — use SpaceSurvivor.start (Ctrl+F5 se cache antigo)");
   } catch (err) {
     console.error(err);
     const detail = err && err.message ? String(err.message).slice(0, 120) : "erro desconhecido";
