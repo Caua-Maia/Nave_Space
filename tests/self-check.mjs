@@ -924,7 +924,7 @@ try {
  * Rede bloqueada: fetch nunca resolve (só registra a URL) e WebSocket conta e lança.
  */
 function bootGame({ skipScripts = [], dropIds = [], storage = {} } = {}) {
-  const log = { ws: 0, intervals: [], fetches: [], alerts: [], pruned: [] };
+  const log = { ws: 0, intervals: [], fetches: [], posts: [], alerts: [], pruned: [] };
   const drop = new Set(dropIds);
   const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((x) => x[1]));
   const featureNodes = featureElements(indexHtml);
@@ -956,8 +956,8 @@ function bootGame({ skipScripts = [], dropIds = [], storage = {} } = {}) {
         if (k === "style") return (store.style = { setProperty() {}, removeProperty() {}, getPropertyValue: () => "" });
         if (k === "addEventListener") return (ev, fn) => (listeners[ev] = listeners[ev] || []).push(fn);
         if (k === "removeEventListener") return () => {};
-        if (k === "click" || k === "dispatch")
-          return (ev) => (listeners[typeof ev === "string" ? ev : "click"] || []).forEach((fn) => fn({ target: { closest: () => null } }));
+        if (k === "click") return () => (listeners.click || []).forEach((fn) => fn({ target: { closest: () => null } }));
+        if (k === "__fire") return (ev, evt) => (listeners[ev] || []).forEach((fn) => fn(evt));
         if (k === "value" || k === "textContent" || k === "innerHTML") return "";
         if (k === "checked" || k === "disabled") return false;
         if (k === "length") return 0;
@@ -1033,8 +1033,9 @@ function bootGame({ skipScripts = [], dropIds = [], storage = {} } = {}) {
       return log.intervals.length;
     },
     clearInterval() {},
-    fetch: (url) => {
+    fetch: (url, opts) => {
       log.fetches.push(String(url));
+      if (opts && opts.body) log.posts.push({ url: String(url), body: String(opts.body) });
       return new Promise(() => {});
     },
     WebSocket: function () {
@@ -1065,6 +1066,11 @@ function bootGame({ skipScripts = [], dropIds = [], storage = {} } = {}) {
       const el = document.getElementById(id);
       if (!el) throw new Error("#" + id + " não existe no DOM");
       el.click();
+    },
+    fire: (id, ev, evt) => {
+      const el = document.getElementById(id);
+      if (!el) throw new Error("#" + id + " não existe no DOM");
+      el.__fire(ev, evt);
     },
     frames: (n) => {
       for (let i = 1; i <= n; i++) if (rafCb) rafCb(i * 16.7);
@@ -1358,6 +1364,44 @@ try {
   else ok("E2-T7: story/net/game-link isolados em js/modes/ (fora do index, do sw e da base) e carregam sozinhos no vm");
 } catch (err) {
   fail("E2-T7 módulos: " + (err.message || String(err)));
+}
+
+// E2-T8 (regressão): o que o Sobrevivência usa continua de pé — envio ao ranking (REST, mode=survival) e Área DEV (megas e bosses clássicos)
+try {
+  const problems = [];
+  const g = bootGame({
+    storage: {
+      "space-survivor-dev-unlock-v1": "1",
+      "space-survivor-save-v3": JSON.stringify({ pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Piloto E2" }),
+    },
+  });
+  survivalFlow(g);
+  await new Promise((r) => setTimeout(r, 50));
+  const push = g.log.posts.find((p) => /\/rest\/v1\/scores/.test(p.url));
+  if (!push) problems.push("SALVAR PONTUAÇÃO não enviou nada para /rest/v1/scores");
+  else if (!/"mode":"survival"/.test(push.body)) problems.push("envio ao ranking sem mode=survival: " + push.body.slice(0, 120));
+  const devFight = (spec) => ({ target: { closest: () => ({ dataset: { devFight: spec } }) } });
+  for (const spec of ["mega:titan", "mega:prisma", "mega:orbita", "boss:mini_rock", "boss:mini_hunter", "boss:cruiser", "boss:core"]) {
+    try {
+      g.click("btn-dev");
+      g.fire("view-dev", "click", devFight(spec));
+      if (g.k("k.getState()") !== "ships") throw new Error("não abriu o hangar");
+      g.click("btn-ship-go");
+      if (g.k("k.getMode()") !== "devlab" || g.k("k.getState()") !== "play") throw new Error("mode/state " + g.k("k.getMode() + '/' + k.getState()"));
+      const isMega = spec.startsWith("mega:");
+      if (isMega && g.k("k.getBossState()") === "INACTIVE") throw new Error("mega não anunciado");
+      if (!isMega && !g.k("k.getBosses().length")) throw new Error("boss clássico não nasceu");
+      g.frames(240);
+      g.k("k.gameOver()");
+      g.click("btn-over-menu");
+    } catch (err) {
+      problems.push("DEV " + spec + ": " + (err.message || String(err)));
+    }
+  }
+  if (problems.length) problems.forEach((m) => fail("E2-T8 regressão: " + m));
+  else ok("E2-T8 (regressão): ranking envia survival pelo REST; Área DEV abre os 3 megas e os 4 bosses clássicos");
+} catch (err) {
+  fail("E2-T8 regressão: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
