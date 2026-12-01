@@ -3051,6 +3051,27 @@ try {
   fail("E4-O2 aviso do salvo: " + (err.message || String(err)));
 }
 
+
+// E4-O3: teto do pace da Órbita em 0,78 (w36 deixaria de usar ~1,59)
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const r = JSON.parse(vm.runInContext(`(() => {
+    const W = 1280, H = 720, dt = 1 / 60;
+    const orb = SurvivalMega.createInstance("orbita", W / 2, H * 0.48, 0, W, H, 36);
+    if (typeof orb.onFightStart === "function") orb.onFightStart();
+    const raw = orb.patternScale;
+    orb.updateFight(dt, W, H, { x: W / 2, y: H * 0.8, vx: 0, vy: 0, hp: 100, maxHp: 100 }, [], null);
+    return JSON.stringify({ raw, pace: orb._pace });
+  })()`, ctx));
+  if (!(r.raw > 1.2)) problems.push("w36 deveria ter patternScale alto, acima do teto (veio " + r.raw + ")");
+  if (Math.abs(r.pace - 0.78) > 1e-9) problems.push("pace efetivo deveria ser teto 0,78 (veio " + r.pace + ", raw=" + r.raw + ")");
+  if (problems.length) problems.forEach((m) => fail("E4-O3 teto do pace: " + m));
+  else ok("E4-O3: pace da Órbita no w36 limitado a 0,78 (patternScale " + r.raw.toFixed(3) + ")");
+} catch (err) {
+  fail("E4-O3 teto do pace: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));

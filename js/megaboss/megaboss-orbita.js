@@ -177,7 +177,7 @@ class OrbitaMega {
     this.y = h * 0.48;
     this.syncShieldFromWeakSpots();
     const tele = (this.telegraphScale || 1) * (0.82 + Math.random() * 0.22);
-    const pace = this.patternScale || 1;
+    const pace = Math.min(this.patternScale || 1, 0.78);
     this._pace = pace;
     const alive = this.aliveSectors();
 
