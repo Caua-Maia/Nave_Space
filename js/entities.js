@@ -650,7 +650,7 @@ const KAMIKAZE_BLAST_DMG = 24;
 /** Aviso (faixas + anel convergente) entre chegar no ponto e explodir, em segundos. */
 const KAMIKAZE_ARM_TIME = 0.7;
 
-const KAMI_STRIPE_TILE = 12;
+const KAMI_STRIPE_TILE = 17;
 let _kamiStripeTile = null;
 function kamiStripeTile() {
   if (_kamiStripeTile) return _kamiStripeTile;
@@ -661,7 +661,7 @@ function kamiStripeTile() {
   const s = KAMI_STRIPE_TILE;
   tile.width = tile.height = s;
   const g = tile.getContext("2d");
-  // Diagonais a 45°, período 12 px, faixa 6 px (o fundo do tile é transparente).
+  // Diagonais a 45°, período 17 px, faixa 6 px (o fundo do tile é transparente).
   g.strokeStyle = "#ff3355";
   g.lineWidth = 6;
   g.lineCap = "butt";

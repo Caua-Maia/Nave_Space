@@ -2830,6 +2830,26 @@ try {
   fail("E4-F4 tiros visuais: " + (err.message || String(err)));
 }
 
+
+// E4-D1: faixas do kamikaze com período 17 px e traço 6 px
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const tile = vm.runInContext("KAMI_STRIPE_TILE", ctx);
+  if (tile !== 17) problems.push("KAMI_STRIPE_TILE deveria ser 17 (veio " + tile + ")");
+  const src = readText("js/entities.js");
+  const fn = src.match(/function kamiStripeTile\(\) \{[\s\S]*?return tile;\n\}/);
+  if (!fn) problems.push("não achei kamiStripeTile");
+  else {
+    if (!/const s = KAMI_STRIPE_TILE/.test(fn[0])) problems.push("o tile deveria usar KAMI_STRIPE_TILE");
+    if (!/g\.lineWidth = 6/.test(fn[0])) problems.push("lineWidth das faixas deveria ser 6");
+  }
+  if (problems.length) problems.forEach((m) => fail("E4-D1 faixas kamikaze: " + m));
+  else ok("E4-D1: faixas do kamikaze com KAMI_STRIPE_TILE 17 e lineWidth 6");
+} catch (err) {
+  fail("E4-D1 faixas kamikaze: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
