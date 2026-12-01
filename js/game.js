@@ -976,9 +976,10 @@
     if (likeDevLab()) return;
     if (!likeSurvival()) return;
     if (megaEncounterActive()) return;
-    if (bosses.length) return;
     if (wave < 3) return;
     if (wave === lastBossWave) return;
+    // Mega antes do boss clássico: um clássico vivo não pode fazer a onda do mega ser pulada
+    // (a onda só é avaliada uma vez). announceSurvivalMega já limpa os bosses clássicos.
     if (typeof SurvivalMega !== "undefined") {
       if (wave >= SurvivalMega.MIN_WAVE && wave % SurvivalMega.WAVE_INTERVAL === 0) {
         lastBossWave = wave;
@@ -986,6 +987,7 @@
         return;
       }
     }
+    if (bosses.length) return;
     const atBoss = wave % 8 === 0;
     const atMini = wave % 4 === 0;
     const chaos = wave > 20 && Math.random() < 0.12;

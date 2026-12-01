@@ -535,6 +535,51 @@ try {
   fail("T11 D8: " + (err.message || String(err)));
 }
 
+// T12: onda de mega com boss clássico vivo não pode pular o mega (roda o maybeSpawnSurvivalBoss real)
+try {
+  const game = readText("js/game.js");
+  const m = game.match(/  function maybeSpawnSurvivalBoss\(\) \{[\s\S]*?\n  \}\n/);
+  if (!m) throw new Error("Não achei maybeSpawnSurvivalBoss em js/game.js");
+  const runWave = (waveNum, classicAlive) => {
+    const ctx = freshGameContext();
+    Object.assign(ctx, {
+      wave: waveNum,
+      lastBossWave: 0,
+      bosses: classicAlive ? [{ kind: "mini_hunter" }] : [],
+      calls: [],
+    });
+    vm.runInContext(
+      `(() => {
+        const likeDevLab = () => false;
+        const likeSurvival = () => true;
+        const megaEncounterActive = () => false;
+        const announceSurvivalMega = () => { calls.push("mega"); bosses.length = 0; };
+        const spawnBoss = (kind) => { calls.push("classic:" + kind); };
+        ${m[0]}
+        maybeSpawnSurvivalBoss();
+      })()`,
+      ctx
+    );
+    return { calls: [...ctx.calls], lastBossWave: ctx.lastBossWave };
+  };
+  const megaWave = vm.runInContext(
+    "Math.ceil(SurvivalMega.MIN_WAVE / SurvivalMega.WAVE_INTERVAL) * SurvivalMega.WAVE_INTERVAL",
+    freshGameContext()
+  );
+  const withClassic = runWave(megaWave, true);
+  const alone = runWave(megaWave, false);
+  const classicStillBlocks = runWave(16, true);
+  const problems = [];
+  if (withClassic.calls.join() !== "mega" || withClassic.lastBossWave !== megaWave)
+    problems.push("onda " + megaWave + " com clássico vivo não anunciou o mega " + JSON.stringify(withClassic));
+  if (alone.calls.join() !== "mega") problems.push("onda " + megaWave + " sem clássico não anunciou o mega");
+  if (classicStillBlocks.calls.length) problems.push("clássico vivo deveria impedir novo clássico na onda 16");
+  if (problems.length) problems.forEach((p) => fail("Mega x clássico: " + p));
+  else ok("Onda de mega anuncia o mega mesmo com boss clássico vivo; clássico não empilha");
+} catch (err) {
+  fail("T12 mega x clássico: " + (err.message || String(err)));
+}
+
 if (failed) {
   console.error("\n" + failed + " falha(s)");
   process.exit(1);
