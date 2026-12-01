@@ -1,0 +1,85 @@
+{
+  "_doc": "Casos de nome compartilhados: o normalizador do cliente (Save.normalizeName) e private.e3_normalize_name (teste de integração local) têm que dar o mesmo resultado. out=null quer dizer inválido.",
+  "casos": [
+    {
+      "in": "  Ana   Lúcia ",
+      "out": "Ana Lúcia",
+      "nota": "espaços colapsados e aparados"
+    },
+    {
+      "in": "Ana-Maria_2.0",
+      "out": "Ana-Maria_2.0",
+      "nota": "pontuação permitida"
+    },
+    {
+      "in": "Zoë",
+      "out": "Zoë",
+      "nota": "NFD vira NFC"
+    },
+    {
+      "in": "Ana\tBia",
+      "out": "Ana Bia",
+      "nota": "tab vira espaço"
+    },
+    {
+      "in": "<b>",
+      "out": null,
+      "nota": "HTML"
+    },
+    {
+      "in": "<img src=x onerror=alert(1)>",
+      "out": null,
+      "nota": "HTML com atributo"
+    },
+    {
+      "in": "Ana​",
+      "out": null,
+      "nota": "zero-width"
+    },
+    {
+      "in": "Ana 🚀",
+      "out": null,
+      "nota": "emoji"
+    },
+    {
+      "in": "ABCDEFGHIJKLMNOPQ",
+      "out": null,
+      "nota": "17 caracteres"
+    },
+    {
+      "in": "ABCDEFGHIJKLMNOP",
+      "out": "ABCDEFGHIJKLMNOP",
+      "nota": "16 caracteres"
+    },
+    {
+      "in": "___",
+      "out": null,
+      "nota": "sem alfanumérico"
+    },
+    {
+      "in": "   ",
+      "out": null,
+      "nota": "só espaços"
+    },
+    {
+      "in": "",
+      "out": null,
+      "nota": "vazio"
+    },
+    {
+      "in": "O'Neil",
+      "out": null,
+      "nota": "aspas"
+    },
+    {
+      "in": "Ana\u0001",
+      "out": null,
+      "nota": "caractere de controle"
+    },
+    {
+      "in": "Çé Ñu",
+      "out": "Çé Ñu",
+      "nota": "acentos latinos"
+    }
+  ]
+}

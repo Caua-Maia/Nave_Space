@@ -1502,6 +1502,25 @@ try {
   fail("E2-T12 asset-versions: " + (err.message || String(err)));
 }
 
+/* ---------- Etapa 3: ranking seguro (cliente) ---------- */
+
+// E3-SC3: normalizador de nome do cliente = regra do servidor (mesmos casos do teste de integração)
+try {
+  const casos = JSON.parse(readText("tests/fixtures/nomes-e3.json")).casos;
+  const ctx = makeContext();
+  vm.runInContext(readText("js/save.js"), ctx, { filename: "js/save.js" });
+  if (vm.runInContext("typeof Save.normalizeName", ctx) !== "function") throw new Error("Save.normalizeName não existe");
+  ctx.__casos = casos;
+  const r = JSON.parse(vm.runInContext("JSON.stringify(__casos.map((c) => Save.normalizeName(c.in)))", ctx));
+  const bad = casos.filter((c, i) => r[i] !== c.out).map((c, i) => JSON.stringify(c.in) + " → " + JSON.stringify(r[casos.indexOf(c)]) + " (esperado " + JSON.stringify(c.out) + ")");
+  const setName = vm.runInContext('Save.setName("  Ana   Lúcia ")', ctx);
+  if (setName !== "Ana Lúcia") bad.push("Save.setName não normaliza espaços: " + JSON.stringify(setName));
+  if (bad.length) bad.forEach((m) => fail("E3-SC3 nome: " + m));
+  else ok("E3-SC3: normalizador de nome do cliente bate com os " + casos.length + " casos compartilhados (e Save.setName normaliza)");
+} catch (err) {
+  fail("E3-SC3 nome: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));

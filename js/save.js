@@ -140,11 +140,35 @@ const Save = (() => {
     localStorage.setItem(KEY, JSON.stringify(data));
   }
 
+  // Mesma regra de private.e3_normalize_name no servidor (E3): NFC, espaços colapsados,
+  // aparado, 1..16 caracteres da lista permitida e pelo menos uma letra ou número.
+  const NAME_OK = /^[A-Za-z0-9À-ÖØ-öø-ÿ _.-]+$/;
+  const NAME_ALNUM = /[A-Za-z0-9À-ÖØ-öø-ÿ]/;
+
+  function utf8Length(s) {
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(s).length;
+    return unescape(encodeURIComponent(s)).length;
+  }
+
+  function tidyName(raw) {
+    let v = String(raw == null ? "" : raw);
+    if (typeof v.normalize === "function") v = v.normalize("NFC");
+    return v.replace(/\s+/g, " ").trim();
+  }
+
+  function normalizeName(raw) {
+    if (raw == null) return null;
+    if (utf8Length(String(raw)) > 256) return null;
+    const v = tidyName(raw);
+    const len = Array.from(v).length;
+    if (len < 1 || len > 16) return null;
+    if (!NAME_OK.test(v) || !NAME_ALNUM.test(v)) return null;
+    return v;
+  }
+
   function setName(name) {
     const data = load();
-    data.name = String(name || "")
-      .trim()
-      .slice(0, 16);
+    data.name = Array.from(tidyName(name)).slice(0, 16).join("");
     write(data);
     return data.name;
   }
@@ -219,6 +243,7 @@ const Save = (() => {
     getPilotId,
     pilotTag,
     setName,
+    normalizeName,
     setShip,
     setOptions,
     defaultOptions,
