@@ -877,6 +877,44 @@ try {
   fail("T15 mega remove clássico: " + (err.message || String(err)));
 }
 
+/* ---------- Etapa 2: só Sobrevivência (+ DEV Lab) ---------- */
+
+/** Carrega js/features.js num contexto próprio, opcionalmente trocando as flags (para testar o desligamento). */
+function featuresContext(flags) {
+  const ctx = makeContext();
+  let src = readText("js/features.js");
+  if (flags) src = src.replace(/window\.__FEATURES__ = Object\.freeze\(\{[^}]*\}\);/, "window.__FEATURES__ = Object.freeze(" + JSON.stringify(flags) + ");");
+  vm.runInContext(src, ctx, { filename: "js/features.js" });
+  return ctx;
+}
+
+// E2-T1: js/features.js existe, carrega antes de save.js (e de todos os scripts) e expõe as flags story/online
+try {
+  const problems = [];
+  if (!existsSync(join(root, "js", "features.js"))) throw new Error("js/features.js não existe");
+  const srcs = [...indexHtml.matchAll(/<script\s+[^>]*src="([^"]+)"/g)].map((x) => stripQuery(x[1]));
+  const iF = srcs.indexOf("js/features.js");
+  const iS = srcs.indexOf("js/save.js");
+  if (iF < 0) problems.push("features.js fora do index.html");
+  else if (iF !== 0 || !(iF < iS)) problems.push("features.js precisa ser o primeiro script (antes de save.js)");
+  if (!swFiles(swSrc).includes("js/features.js")) problems.push("features.js fora do precache do sw.js");
+  const ctx = featuresContext();
+  const d = JSON.parse(
+    vm.runInContext(
+      `JSON.stringify({ keys: Object.keys(window.__FEATURES__).sort(), frozen: Object.isFrozen(window.__FEATURES__),
+        types: [typeof Features.on("story"), typeof Features.on("online")], unknown: Features.on("nada") })`,
+      ctx
+    )
+  );
+  if (d.keys.join() !== "online,story") problems.push("chaves das flags: " + d.keys.join());
+  if (!d.frozen) problems.push("window.__FEATURES__ não está congelado");
+  if (d.types.some((t) => t !== "boolean") || d.unknown !== false) problems.push("Features.on não devolve boolean");
+  if (problems.length) problems.forEach((m) => fail("E2-T1 features.js: " + m));
+  else ok("E2-T1: js/features.js é o primeiro script, está no precache e expõe as flags story/online");
+} catch (err) {
+  fail("E2-T1 features.js: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));

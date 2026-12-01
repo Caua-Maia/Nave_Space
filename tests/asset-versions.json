@@ -3,6 +3,10 @@
   "base": "v71",
   "cache": 71,
   "files": {
+    "js/features.js": {
+      "v": 0,
+      "sha256": ""
+    },
     "js/audio.js": {
       "v": 39,
       "sha256": "d8b21cdb90df16f4791c52e1fa76d18a43133ba1b3e825e7274d6422bde24e4e"

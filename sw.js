@@ -4,6 +4,7 @@ const FILES = [
   "",
   "index.html",
   "css/style.css",
+  "js/features.js",
   "js/audio.js",
   "js/input.js",
   "js/platform.js",
