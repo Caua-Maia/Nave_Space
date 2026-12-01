@@ -3,13 +3,17 @@
  * Inclui a base da reforma: index × sw.js, ids do DOM, Save, pools e SurvivalMega.
  * Rode: node tests/self-check.mjs
  */
-import { readFileSync, existsSync } from "fs";
+import { readFileSync, existsSync, writeFileSync, mkdtempSync, cpSync, rmSync } from "fs";
+import { spawnSync } from "child_process";
+import { tmpdir } from "os";
 import vm from "vm";
 import { createHash } from "crypto";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+/** Modo lote (opt-in): CACHE atrasado vira aviso em vez de falha. Padrão = falha. */
+const CACHE_LOTE = process.env.SELF_CHECK_LOTE === "1";
 let failed = 0;
 
 function fail(msg) {
@@ -1404,6 +1408,39 @@ try {
   fail("E2-T8 regressão: " + (err.message || String(err)));
 }
 
+// E2-T9 (mutação do T13): numa cópia temporária, mudar um script e subir só o ?v= dele (sem subir o CACHE) tem que dar FAIL
+// no modo padrão; com SELF_CHECK_LOTE=1 vira só aviso. Não roda dentro da própria cópia (evita recursão).
+if (process.env.SELF_CHECK_CHILD !== "1") {
+  let tmp = "";
+  try {
+    tmp = mkdtempSync(join(tmpdir(), "nave-t13-"));
+    cpSync(root, tmp, { recursive: true, filter: (src) => !/[\\/](\.git|node_modules|mobile)([\\/]|$)/.test(src.slice(root.length)) });
+    const target = "js/main.js";
+    writeFileSync(join(tmp, target), readText(target) + "\n// mutação do teste T13\n");
+    const html = readText("index.html").replace(/(src="js\/main\.js\?v=)(\d+)/, (m0, a, v) => a + (+v + 1));
+    writeFileSync(join(tmp, "index.html"), html);
+    const run = (extra) =>
+      spawnSync(process.execPath, [join(tmp, "tests", "self-check.mjs")], {
+        env: { ...process.env, SELF_CHECK_CHILD: "1", SELF_CHECK_LOTE: "", ...extra },
+        encoding: "utf8",
+      });
+    const strict = run({});
+    const lote = run({ SELF_CHECK_LOTE: "1" });
+    const strictOut = strict.stdout + strict.stderr;
+    const loteOut = lote.stdout + lote.stderr;
+    const problems = [];
+    if (strict.status === 0 || !/FAIL: Cache-bust: scripts mudaram desde .* mas o CACHE do sw\.js continua/.test(strictOut))
+      problems.push("padrão: script mudado sem CACHE novo não falhou (exit " + strict.status + ")");
+    if (lote.status !== 0 || !/aviso \(SELF_CHECK_LOTE=1\)/.test(loteOut)) problems.push("SELF_CHECK_LOTE=1: deveria só avisar (exit " + lote.status + ")");
+    if (problems.length) problems.forEach((m) => fail("E2-T9 T13 mutação: " + m));
+    else ok("E2-T9 (mutação): script alterado sem CACHE novo → FAIL no padrão; só aviso com SELF_CHECK_LOTE=1");
+  } catch (err) {
+    fail("E2-T9 T13 mutação: " + (err.message || String(err)));
+  } finally {
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
@@ -1425,10 +1462,14 @@ try {
     if (!(t.v > b.v)) problems.push(t.file + " mudou desde " + base.base + " mas o ?v= continua " + t.v + " (base " + b.v + ")");
   }
   const cache = +(swSrc.match(/const CACHE = "[^"]*?v(\d+)"/) || [])[1];
-  // CACHE: só aviso. O bump do CACHE vem num commit único no fim do lote (junto com a nova linha de base);
-  // os commits intermediários ficam verdes, e a linha de base só é atualizada nesse commit.
-  if (changed.length && !(cache > base.cache))
-    console.log("aviso: scripts mudaram desde " + base.base + " mas o CACHE do sw.js continua v" + cache + " (subir no commit final do lote)");
+  // CACHE: por padrão (release/deploy/CI) script alterado sem CACHE novo FALHA.
+  // Commits intermediários de um lote podem pedir só aviso, explicitamente: SELF_CHECK_LOTE=1 node tests/self-check.mjs
+  // (o bump do CACHE e a nova linha de base vêm num commit único no fim do lote, que roda sem a variável).
+  if (changed.length && !(cache > base.cache)) {
+    const msg = "scripts mudaram desde " + base.base + " mas o CACHE do sw.js continua v" + cache;
+    if (CACHE_LOTE) console.log("aviso (SELF_CHECK_LOTE=1): " + msg + " (subir no commit final do lote)");
+    else problems.push(msg + " (commit intermediário de lote? rode com SELF_CHECK_LOTE=1)");
+  }
   if (problems.length) problems.forEach((m) => fail("Cache-bust: " + m));
   else
     ok(
