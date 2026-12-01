@@ -67,7 +67,7 @@ const GameUi = (() => {
 
   function purgeSurvivalSession() {
     const sess = api.data().session;
-    if (sess && sess.mode === "survival") Save.clearSession();
+    if (sess && sess.mode === "survival") Save.clearSession("survival");
   }
 
   function syncCoopButton() {
@@ -118,7 +118,7 @@ const GameUi = (() => {
     const idHint = pilotIdHint(s);
     let sess = s.session;
     if (sess && sess.mode === "survival") {
-      Save.clearSession();
+      Save.clearSession("survival");
       sess = null;
     }
     syncCoopButton();

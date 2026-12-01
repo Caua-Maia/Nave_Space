@@ -674,15 +674,12 @@
     }
   }
 
-  function startSurvival(forceNew) {
+  function startSurvival() {
     AudioFx.resume();
     commitName(els.pilotName.value);
     purgeSurvivalSession();
-    if (Save.hasSession() && data().session?.mode === "story" && !forceNew) {
-      const ok = window.confirm("Iniciar nova sobrevivência? A partida salva será apagada.");
-      if (!ok) return;
-    }
-    Save.clearSession();
+    // Só a sessão do próprio Sobrevivência: a partida salva da História (se houver) fica intacta.
+    Save.clearSession("survival");
     mode = "survival";
     score = 0;
     stageStartScore = 0;
@@ -900,7 +897,7 @@
     if (state === "dead") return;
     finishMegaBossCleanup();
     state = "dead";
-    Save.clearSession();
+    Save.clearSession(mode);
     refreshTitle();
     AudioFx.lose();
     rumble(280, 0.7);
@@ -2209,7 +2206,7 @@
       startDevLab();
       return;
     }
-    startSurvival(true);
+    startSurvival();
   }
 
   /** addEventListener com null-guard: elemento fora do DOM (modo desligado) não derruba o boot. */

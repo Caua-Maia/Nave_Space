@@ -168,10 +168,16 @@ const Save = (() => {
     write(data);
   }
 
-  function clearSession() {
+  /**
+   * Apaga a sessão salva. Com `owner` ("survival", "story"…), só apaga se a sessão for desse modo:
+   * um modo nunca apaga a partida salva de outro. Sem `owner`, apaga qualquer uma.
+   */
+  function clearSession(owner) {
     const data = load();
+    if (owner && (!data.session || data.session.mode !== owner)) return false;
     data.session = null;
     write(data);
+    return true;
   }
 
   function hasSession() {

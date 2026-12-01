@@ -1286,6 +1286,44 @@ try {
   fail("E2-T5 história: " + (err.message || String(err)));
 }
 
+// E2-T6: Save.clearSession(dono) só apaga a sessão do próprio modo; jogar Sobrevivência não apaga dados da História
+try {
+  const problems = [];
+  const ctx = makeContext();
+  vm.runInContext(readText("js/save.js"), ctx, { filename: "js/save.js" });
+  const u = JSON.parse(
+    vm.runInContext(
+      `(() => {
+        const out = {};
+        Save.saveSession({ v: 2, mode: "story", stageId: 3 });
+        Save.clearSession("survival");
+        out.keptBySurvival = !!(Save.load().session && Save.load().session.mode === "story");
+        Save.clearSession("story");
+        out.clearedByOwner = Save.load().session === null;
+        Save.saveSession({ v: 2, mode: "story", stageId: 3 });
+        Save.clearSession();
+        out.clearedByAll = Save.load().session === null;
+        return JSON.stringify(out);
+      })()`,
+      ctx
+    )
+  );
+  Object.keys(u).filter((k) => !u[k]).forEach((k) => problems.push("Save.clearSession: " + k));
+  const fx = storySaveFixture();
+  const g = bootGame({ storage: { "space-survivor-save-v3": JSON.stringify(fx) } });
+  survivalFlow(g);
+  const after = JSON.parse(g.ctx.localStorage.getItem("space-survivor-save-v3"));
+  if (!after.session || after.session.mode !== "story" || after.session.stageId !== 3) problems.push("sessão da História apagada pelo Sobrevivência: " + JSON.stringify(after.session));
+  if (JSON.stringify(after.story) !== JSON.stringify(fx.story)) problems.push("progresso da História mudou: " + JSON.stringify(after.story));
+  if (!after.storyBoard || after.storyBoard.length !== 1 || after.storyBoard[0].score !== 12345) problems.push("storyBoard mudou");
+  if (!after.options || after.options.showCoop !== true) problems.push("options.showCoop perdido");
+  if (!after.survivalBoard || !after.survivalBoard.length) problems.push("a partida de Sobrevivência não gravou no ranking local");
+  if (problems.length) problems.forEach((m) => fail("E2-T6 clearSession: " + m));
+  else ok("E2-T6: clearSession com dono; Sobrevivência (início, game over, retry) preserva sessão, progresso e ranking da História");
+} catch (err) {
+  fail("E2-T6 clearSession: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
