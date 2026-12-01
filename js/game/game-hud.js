@@ -130,7 +130,9 @@ const GameHud = (() => {
         e.objective.textContent =
           vLeft > 0
             ? `NÚCLEO EXPOSTO ${vLeft.toFixed(1)}s · F${ph}`
-            : `FASE ${ph} — destrua os vitals`;
+            : SurvivalMega.isFinalOpen()
+              ? `NÚCLEO EXPOSTO · F${ph}`
+              : `FASE ${ph} — destrua os vitals`;
       } else {
         e.objective.textContent = bosses.length
           ? `BOSS: ${bosses[0].name}`
@@ -155,7 +157,9 @@ const GameHud = (() => {
         e.objective.textContent =
           vLeft > 0
             ? `NÚCLEO EXPOSTO ${vLeft.toFixed(1)}s · F${ph}`
-            : `FASE ${ph} — destrua os vitals`;
+            : SurvivalMega.isFinalOpen()
+              ? `NÚCLEO EXPOSTO · F${ph}`
+              : `FASE ${ph} — destrua os vitals`;
       } else {
         const eggObj =
           typeof EasterEggStars !== "undefined" ? EasterEggStars.objectiveOverride() : null;

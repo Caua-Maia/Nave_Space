@@ -322,6 +322,70 @@ if (sandbox) {
   }
 }
 
+/* ---------- Etapa 1: correções críticas ---------- */
+
+/** Contexto novo (estado de módulo limpo) com AudioFx mudo, para simular lutas. */
+function freshGameContext(extraFiles = []) {
+  const ctx = makeContext();
+  ctx.AudioFx = new Proxy({}, { get: () => () => {} });
+  for (const f of [...VM_FILES, ...extraFiles]) vm.runInContext(readText(f), ctx, { filename: f });
+  return ctx;
+}
+
+// T7 (A1): fase 3 do mega não pode virar softlock (núcleo imortal após a última janela)
+try {
+  const ctx = freshGameContext();
+  const r = vm.runInContext(
+    `(() => {
+      const W = 1920, H = 1080, dt = 1 / 60;
+      const hooks = { burst() {}, addScore() {}, onCoreDown() {} };
+      const player = { x: W / 2, y: H * 0.8, vx: 0, vy: 0, hp: 100, r: 14 };
+      SurvivalMega.startEncounter();
+      const t = SurvivalMega.createInstance("titan", W / 2, H * 0.22, 0, W, H, 12);
+      t.onFightStart();
+      const killCores = () => {
+        for (const s of t.subCores) {
+          if (!s.alive) continue;
+          s.hp = 1; s.hitIframes = 0;
+          const p = t.getWeakSpotWorldPos(s);
+          const b = new Bullet(p.x, p.y, 0, 0, true, "#fff", 10);
+          b.px = p.x; b.py = p.y;
+          t.handlePlayerBullet(b, hooks);
+        }
+      };
+      const step = (sec) => {
+        for (let i = 0; i < sec * 60; i++) {
+          SurvivalMega.tickPhase(dt, t);
+          t.updateFight(dt, W, H, player, [], null);
+        }
+      };
+      for (let ph = 1; ph <= 3; ph++) { killCores(); step(SurvivalMega.VULN_SEC + 1.5); }
+      step(10);
+      const hpBefore = t.coreHp;
+      const b = new Bullet(t.x, t.y + 10, 0, 0, true, "#fff", 10);
+      b.px = b.x; b.py = b.y;
+      t.handlePlayerBullet(b, hooks);
+      const prisma = SurvivalMega.createInstance("prisma", W / 2, H * 0.3, 0, W, H, 12);
+      prisma.shieldActive = false;
+      return JSON.stringify({
+        phase: SurvivalMega.getPhase(),
+        coreOpen: SurvivalMega.coreOpen(t),
+        hullBlocks: t.hullBlocksShot(),
+        hpBefore, hpAfter: t.coreHp,
+        prismaCoreOpen: SurvivalMega.coreOpen(prisma),
+      });
+    })()`,
+    ctx
+  );
+  const d = JSON.parse(r);
+  if (d.phase !== 3) fail("A1: simulação não chegou na fase 3 (fase " + d.phase + ")");
+  else if (!d.coreOpen || d.hullBlocks || !(d.hpAfter < d.hpBefore) || !d.prismaCoreOpen)
+    fail("A1: softlock na fase 3 — núcleo bloqueado após a última janela " + JSON.stringify(d));
+  else ok("A1: após a última janela da fase 3 o núcleo segue aberto e toma dano (sem softlock)");
+} catch (err) {
+  fail("T7 A1: " + (err.message || String(err)));
+}
+
 if (failed) {
   console.error("\n" + failed + " falha(s)");
   process.exit(1);

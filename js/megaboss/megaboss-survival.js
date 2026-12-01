@@ -59,6 +59,8 @@ const SurvivalMega = (() => {
   let defeatedCount = 0;
   let phase = 1;
   let vulnerableLeft = 0;
+  /** Depois da última janela da fase final o núcleo fica aberto até o fim da luta. */
+  let finalOpen = false;
 
   function def(id) {
     return CATALOG[id] || CATALOG.titan;
@@ -157,6 +159,7 @@ const SurvivalMega = (() => {
     if (boss.coreHp <= 0) return;
     if (phase >= MAX_PHASE) {
       boss.shieldActive = false;
+      finalOpen = true;
       return;
     }
     phase += 1;
@@ -167,17 +170,18 @@ const SurvivalMega = (() => {
   function coreOpen(boss) {
     if (!boss) return false;
     if (!boss.survivalMode) return !boss.shieldActive;
-    return vulnerableLeft > 0 && !boss.shieldActive;
+    return (vulnerableLeft > 0 || finalOpen) && !boss.shieldActive;
   }
 
   function bodyBlocksShots(boss) {
     if (!boss.survivalMode) return boss.shieldActive;
-    return boss.shieldActive || vulnerableLeft <= 0;
+    return boss.shieldActive || (vulnerableLeft <= 0 && !finalOpen);
   }
 
   function resetEncounterState() {
     phase = 1;
     vulnerableLeft = 0;
+    finalOpen = false;
   }
 
   function startEncounter() {
@@ -212,6 +216,7 @@ const SurvivalMega = (() => {
     defeatedCount: () => defeatedCount,
     getPhase: () => phase,
     getVulnerableLeft: () => vulnerableLeft,
+    isFinalOpen: () => finalOpen,
     telegraphMul,
   };
 })();
