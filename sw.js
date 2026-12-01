@@ -1,4 +1,4 @@
-const CACHE = "space-survivor-v68";
+const CACHE = "space-survivor-v69";
 const BASE = new URL("./", self.location);
 const FILES = [
   "",
