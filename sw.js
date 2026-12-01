@@ -14,6 +14,7 @@ const FILES = [
   "js/save.js",
   "js/dev/dev-lab-defaults.js",
   "js/integrity.js",
+  "js/auth.js",
   "js/cloud.js",
   "js/settings.js",
   "js/dev/dev-access.js",

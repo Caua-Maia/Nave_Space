@@ -1521,6 +1521,75 @@ try {
   fail("E3-SC3 nome: " + (err.message || String(err)));
 }
 
+// E3-AUTH: js/auth.js — signup com body {}, sessão em nave-auth-v1, renova com < 60 s, offline resolve null, tag igual à do servidor
+function authContext(fetchImpl) {
+  const ctx = makeContext();
+  ctx.TextEncoder = TextEncoder;
+  const log = { calls: [] };
+  ctx.fetch = (url, opts) => {
+    log.calls.push({ url: String(url), opts });
+    return fetchImpl(String(url), opts);
+  };
+  for (const f of ["js/save.js", "js/auth.js"]) vm.runInContext(readText(f), ctx, { filename: f });
+  vm.runInContext('Auth.configure("https://exemplo.invalid", "anon-teste")', ctx);
+  return { ctx, log };
+}
+function jsonRes(status, body) {
+  return Promise.resolve({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) });
+}
+const UID_A = "0b5e7a0c-1d2e-4f30-8a4b-5c6d7e8f9a0b";
+try {
+  if (!existsSync(join(root, "js/auth.js"))) throw new Error("js/auth.js não existe");
+  const problems = [];
+  // 1) sem sessão → signup com body {} e grava a sessão
+  let a = authContext((url) =>
+    url.endsWith("/auth/v1/signup")
+      ? jsonRes(200, { access_token: "AT1", refresh_token: "RT1", expires_in: 3600, user: { id: UID_A, is_anonymous: true } })
+      : jsonRes(500, null)
+  );
+  const legacy = vm.runInContext('Save.setName("Ana"); Save.getPilotId()', a.ctx);
+  const s1 = await vm.runInContext("Auth.ensureSession()", a.ctx);
+  const c0 = a.log.calls[0];
+  if (!c0 || !c0.url.endsWith("/auth/v1/signup") || c0.opts.method !== "POST" || c0.opts.body !== "{}") problems.push("signup não foi POST com body {}");
+  if (!c0 || c0.opts.headers.apikey !== "anon-teste") problems.push("signup sem apikey");
+  if (!s1 || s1.uid !== UID_A || s1.access_token !== "AT1") problems.push("sessão não veio do signup");
+  const stored = JSON.parse(vm.runInContext('localStorage.getItem("nave-auth-v1") || "null"', a.ctx) || "null");
+  if (!stored || stored.refresh_token !== "RT1" || stored.uid !== UID_A) problems.push("sessão não gravada em nave-auth-v1");
+  if (!stored || stored.legacyPilotId !== legacy) problems.push("legacyPilotId não guardou o pilotId antigo");
+  const h = JSON.parse(vm.runInContext("JSON.stringify(Auth.authHeaders(" + JSON.stringify(s1) + "))", a.ctx));
+  if (h.Authorization !== "Bearer AT1" || h.apikey !== "anon-teste") problems.push("authHeaders com sessão errado: " + JSON.stringify(h));
+  const hAnon = JSON.parse(vm.runInContext("JSON.stringify(Auth.authHeaders(null))", a.ctx));
+  if (hAnon.Authorization !== "Bearer anon-teste") problems.push("authHeaders sem sessão deveria usar a anon key");
+  // 2) sessão válida → sem rede
+  const before = a.log.calls.length;
+  await vm.runInContext("Auth.ensureSession()", a.ctx);
+  if (a.log.calls.length !== before) problems.push("sessão válida não deveria chamar a rede");
+  // 3) faltando < 60 s → refresh_token
+  a = authContext((url, opts) =>
+    url.indexOf("/auth/v1/token?grant_type=refresh_token") >= 0 && JSON.parse(opts.body).refresh_token === "RT0"
+      ? jsonRes(200, { access_token: "AT2", refresh_token: "RT2", expires_in: 3600, user: { id: UID_A } })
+      : jsonRes(500, null)
+  );
+  vm.runInContext(
+    `localStorage.setItem("nave-auth-v1", JSON.stringify({ access_token: "AT0", refresh_token: "RT0", uid: "${UID_A}", expires_at: Math.floor(Date.now()/1000) + 30 }))`,
+    a.ctx
+  );
+  const s3 = await vm.runInContext("Auth.ensureSession()", a.ctx);
+  if (!s3 || s3.access_token !== "AT2" || a.log.calls.length !== 1) problems.push("com < 60 s não renovou pelo refresh_token");
+  // 4) offline → null sem exceção
+  a = authContext(() => Promise.reject(new TypeError("Failed to fetch")));
+  const s4 = await vm.runInContext("Auth.ensureSession()", a.ctx);
+  if (s4 !== null) problems.push("offline deveria resolver null");
+  // 5) tag = upper(left(hex(sha256('nave-tag:'+uid)),4))
+  const want = hexSha256("nave-tag:" + UID_A).slice(0, 4).toUpperCase();
+  const tag = await vm.runInContext(`Auth.tagOf("${UID_A}")`, a.ctx);
+  if (tag !== want) problems.push("tagOf " + tag + " ≠ " + want);
+  if (problems.length) problems.forEach((m) => fail("E3-AUTH: " + m));
+  else ok("E3-AUTH: auth.js faz signup {} → nave-auth-v1 (com legacyPilotId), renova com < 60 s, offline → null, tag = sha256('nave-tag:'+uid)");
+} catch (err) {
+  fail("E3-AUTH: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
