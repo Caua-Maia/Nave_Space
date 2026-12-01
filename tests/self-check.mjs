@@ -836,6 +836,9 @@ try {
       const classic = new Boss(300, 200, "cruiser");
       els.bossHud.classList.remove("hidden");
       let bosses = [classic];
+      let blastRings = [];
+      let bullets = [new Bullet(320, 220, 0, 200, false, "#f00", 16), new Bullet(500, 300, 0, 600, true, "#0ff", 10), new Bullet(700, 300, 1, 200, false, "#f00", 16)];
+      ${gameFnSource("cutBullet")}
       ${announceSrc}
       announceSurvivalMega();
       const atBoss = log.bursts.filter((b) => b.x === classic.x && b.y === classic.y);
@@ -849,6 +852,9 @@ try {
         bossState,
         timers: log.timers,
         bossSound: log.audio.filter((a) => a === "boss").length,
+        enemyBullets: bullets.filter((b) => !b.fromPlayer).length,
+        playerBullets: bullets.filter((b) => b.fromPlayer).length,
+        exitRing: blastRings.some((r) => r.x === classic.x && r.y === classic.y && r.maxR >= classic.r),
       });
     })()`,
     ctx
@@ -862,8 +868,11 @@ try {
   if (d.bossPhase) problems.push("flag bossPhase ficou ligada");
   if (d.bossState !== "WARN") problems.push("mega não entrou em WARN (" + d.bossState + ")");
   if (d.timers > 1 || d.bossSound) problems.push("timers/sons extras ligados ao clássico " + JSON.stringify(d));
+  if (d.enemyBullets !== 0 || d.playerBullets !== 1)
+    problems.push("balas inimigas (inclusive as do clássico) deveriam ser neutralizadas no anúncio, e as do jogador mantidas " + JSON.stringify(d));
+  if (!d.exitRing) problems.push("saída do clássico sem anel de warp-out do tamanho dele");
   if (problems.length) problems.forEach((m) => fail("Mega remove clássico: " + m));
-  else ok("Mega remove o boss clássico sem pontos, com burst de saída e sem sobra (bosses[], HUD, bossPhase, timers, sons)");
+  else ok("Mega remove o boss clássico sem pontos, com burst + anel de saída e sem sobra (bosses[], HUD, bossPhase, timers, sons, balas inimigas)");
 } catch (err) {
   fail("T15 mega remove clássico: " + (err.message || String(err)));
 }
