@@ -641,7 +641,23 @@
     };
   }
 
+  function restoreAddsAfterClassicBoss() {
+    if (megaEncounterActive()) return;
+    spawningEnabled = !likeDevLab();
+  }
+
   function spawnBoss(kind) {
+    if (likeSurvival()) {
+      rocks.length = 0;
+      drainEnemies(enemies);
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const eb = bullets[i];
+        if (eb.fromPlayer) continue;
+        burst(eb.x, eb.y, "#9aa4c0", 3, 90);
+        cutBullet(i);
+      }
+      spawningEnabled = false;
+    }
     const p = spawnEdge(w, h, 90);
     bosses.push(new Boss(p.x, p.y, kind));
     AudioFx.boss();
@@ -2621,6 +2637,11 @@
       likeDevLab,
       emillyLove,
       megaEncounterActive,
+      spawnBoss,
+      restoreAddsAfterClassicBoss,
+      setSpawningEnabled: (v) => {
+        spawningEnabled = !!v;
+      },
       comboLocked,
       multiplier,
       survivalDifficulty,

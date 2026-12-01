@@ -115,6 +115,7 @@ const GameCollide = (() => {
             c.bumpShake(12);
             c.bumpHitStop(HIT_STOP_BOSS_MS);
             bosses.splice(k, 1);
+            if (!bosses.length && typeof c.restoreAddsAfterClassicBoss === "function") c.restoreAddsAfterClassicBoss();
             if (mode === "story" && (Story.get(stageId).type === "boss" || bossPhase)) c.completeStage();
           }
           break;
