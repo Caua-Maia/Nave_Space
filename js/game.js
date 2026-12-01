@@ -40,9 +40,13 @@
   let stageDone = false;
   let pendingStage = 1;
   let scoreSaved = false;
+  let lastSaveOk = false;
+  let saveInFlight = false;
+  let saveCooldownUntil = 0;
   /** Partida aberta no servidor (rpc/start_run). Sem runId a partida não vale para o ranking global. */
   let runId = null;
   let runTicket = 0;
+  let startFailReason = "";
   let localSavedSignature = "";
   let lastSaveSignature = "";
   let lastBossWave = 0;
@@ -245,13 +249,18 @@
   /** Abre a partida no servidor sem travar o início; a resposta só vale se ainda for a mesma partida. */
   function requestRun() {
     dropRun();
+    startFailReason = "";
     if (mode !== "survival" || typeof Cloud === "undefined" || typeof Cloud.startRun !== "function") return;
     const ticket = runTicket;
     Cloud.startRun(data().shipId)
       .then((id) => {
-        if (ticket === runTicket && mode === "survival" && isRunId(id)) runId = id;
+        if (ticket !== runTicket || mode !== "survival") return;
+        if (isRunId(id)) runId = id;
+        else startFailReason = (typeof Cloud.startReason === "function" && Cloud.startReason()) || "network";
       })
-      .catch(() => {});
+      .catch(() => {
+        if (ticket === runTicket) startFailReason = "network";
+      });
   }
 
   function buildSessionSnapshot() {
@@ -914,6 +923,9 @@
       case "input_invalid":
         return "Nuvem recusou: pontuação incompatível com esta partida.";
       case "no_run":
+        if (startFailReason === "rate_limit" || startFailReason === "busy") {
+          return "Muitas partidas seguidas; esta não vale para o ranking.";
+        }
         return "Esta partida não vale para o ranking global (sem conexão no início).";
       case "rejected":
         return "Nuvem recusou o envio.";
@@ -937,6 +949,8 @@
       return Promise.resolve({ where: "local", ok: false, final: true });
     }
     const sentRun = runId;
+    const ticket = runTicket;
+    const saveState = state;
     if (!sentRun) {
       if (msgEl) msgEl.textContent = `Registro de ${who} salvo neste aparelho. ${cloudRankFailText("no_run")}`;
       return Promise.resolve({ where: "local", ok: false, final: true });
@@ -951,11 +965,12 @@
       .catch(() => ({ ok: false, reason: "network", final: false }))
       .then((result) => {
         if (result.final && runId === sentRun) runId = null;
+        const samePlay = ticket === runTicket && state === saveState;
         const text = result.ok
           ? `Registro de ${result.name || who} salvo local e enviado ao ranking global.`
           : `Registro de ${who} salvo neste aparelho. ${cloudRankFailText(result.reason)}`;
-        if (msgEl) msgEl.textContent = text;
-        return { where: result.ok ? "cloud" : "local-fallback", ok: !!result.ok, final: !!result.final };
+        if (samePlay && msgEl) msgEl.textContent = text;
+        return { where: result.ok ? "cloud" : "local-fallback", ok: !!result.ok, final: !!result.final, stale: !samePlay };
       });
   }
 
@@ -968,6 +983,9 @@
     AudioFx.lose();
     rumble(280, 0.7);
     scoreSaved = false;
+    lastSaveOk = false;
+    saveInFlight = false;
+    saveCooldownUntil = 0;
     lastSaveSignature = "";
     els.saveMsg.textContent = "";
     const s = data();
@@ -2367,17 +2385,26 @@
     });
     listen(els.btnSaveScore, "click", () => {
       if (mode === "link" || likeDevLab()) return;
+      if (saveInFlight) {
+        if (els.saveMsg) els.saveMsg.textContent = "Ainda enviando… aguarde.";
+        return;
+      }
+      if (saveCooldownUntil && Date.now() < saveCooldownUntil) {
+        if (els.saveMsg) els.saveMsg.textContent = "Aguarde uns segundos e tente de novo.";
+        return;
+      }
       const name = commitName(els.overName.value);
       const shipId = data().shipId;
       const sig = saveRunSignature(name);
       if (scoreSaved && sig === lastSaveSignature) {
-        els.saveMsg.textContent = "Essa combinação (nome e esta run) já foi salva.";
+        els.saveMsg.textContent = lastSaveOk ? "Esta partida já foi enviada." : "Esta partida não pode mais ser enviada.";
         return;
       }
       const kind = mode === "story" ? "story" : "survival";
       const extra = mode === "story" ? `fase ${stageId}` : `onda ${wave}`;
-      scoreSaved = true;
       lastSaveSignature = sig;
+      const ticket = runTicket;
+      saveInFlight = true;
       publishRankEntry(
         els.saveMsg,
         kind,
@@ -2391,8 +2418,18 @@
         },
         sig
       ).then((r) => {
-        // rate_limit, name_invalid ou rede: a partida continua aberta no servidor, então dá para tentar de novo
-        if (r && !r.ok && !r.final && lastSaveSignature === sig) scoreSaved = false;
+        if (ticket !== runTicket) return;
+        saveInFlight = false;
+        if (r && r.ok) {
+          scoreSaved = true;
+          lastSaveOk = true;
+        } else if (r && r.final) {
+          scoreSaved = true;
+          lastSaveOk = false;
+        } else {
+          scoreSaved = false;
+          if (r && r.reason === "rate_limit") saveCooldownUntil = Date.now() + 4000;
+        }
       });
     });
     listen(els.btnRetry, "click", () => {
@@ -2407,7 +2444,7 @@
       const name = commitName(els.winName.value);
       const sig = saveRunSignature(name);
       if (scoreSaved && sig === lastSaveSignature) {
-        els.winMsg.textContent = "Essa combinação (nome e esta campanha) já foi salva.";
+        els.winMsg.textContent = lastSaveOk ? "Esta campanha já foi enviada." : "Esta campanha não pode mais ser enviada.";
         return;
       }
       scoreSaved = true;

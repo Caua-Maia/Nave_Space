@@ -1945,6 +1945,103 @@ function cap(p, ms) {
   return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("teste estourou " + ms + " ms")), ms))]);
 }
 
+
+// E3-FO2/FO3: resposta atrasada não aparece na partida seguinte; 2º SALVAR durante o envio não diz "já foi salva";
+// recusa definitiva em pt-BR; start_run com rate_limit não fala de "sem conexão"
+try {
+  const problems = [];
+  let resolveSubmit = null;
+  const deferred = fakeSupabase();
+  const handler = (url, o) => {
+    if (/\/rest\/v1\/rpc\/submit_score$/.test(url)) {
+      return new Promise((res) => {
+        resolveSubmit = () =>
+          res({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, score_id: 1, name: "Ana" }) });
+      });
+    }
+    return deferred.handler(url, o);
+  };
+  const g = bootGame({
+    storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Ana" }) },
+    fetchImpl: handler,
+  });
+  g.click("btn-enter");
+  g.click("btn-survival");
+  g.click("btn-ship-go");
+  await settle();
+  g.k("k.gameOver()");
+  g.ctx.document.getElementById("over-name").value = "Ana";
+  g.click("btn-save-score");
+  await settle();
+  if (String(g.ctx.document.getElementById("save-msg").textContent) !== "Salvando no ranking…") {
+    problems.push("1º clique deveria mostrar Salvando…: " + g.ctx.document.getElementById("save-msg").textContent);
+  }
+  g.click("btn-save-score");
+  await settle();
+  const mid = String(g.ctx.document.getElementById("save-msg").textContent);
+  if (/já foi salva/.test(mid)) problems.push("2º clique durante o envio não pode dizer que já foi salva: " + mid);
+  if (!/Ainda enviando/.test(mid) && mid !== "Salvando no ranking…") problems.push("2º clique durante o envio: " + mid);
+  // TENTAR DE NOVO e morrer de novo; só então a resposta antiga chega
+  g.click("btn-retry");
+  await settle();
+  g.k("k.gameOver()");
+  const before = String(g.ctx.document.getElementById("save-msg").textContent);
+  if (typeof resolveSubmit !== "function") problems.push("o envio atrasado não foi capturado");
+  else resolveSubmit();
+  await settle(20);
+  const after = String(g.ctx.document.getElementById("save-msg").textContent);
+  if (/enviado ao ranking global/.test(after)) problems.push("resposta atrasada vazou para o game over seguinte: " + after);
+  if (after !== before && after !== "") problems.push("mensagem do game over novo mudou com a resposta antiga: " + after);
+  // recusa definitiva: 2º clique em pt-BR, sem a palavra "run"
+  const fakeEnd = fakeSupabase({ submitPlan: [{ ok: false, reason: "too_fast" }] });
+  const g3 = bootGame({
+    storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Ana" }) },
+    fetchImpl: fakeEnd.handler,
+  });
+  g3.click("btn-enter");
+  g3.click("btn-survival");
+  g3.click("btn-ship-go");
+  await settle();
+  g3.k("k.gameOver()");
+  g3.ctx.document.getElementById("over-name").value = "Ana";
+  g3.click("btn-save-score");
+  await settle();
+  g3.click("btn-save-score");
+  await settle();
+  const again = String(g3.ctx.document.getElementById("save-msg").textContent);
+  if (/\brun\b/i.test(again)) problems.push("mensagem de 2º clique ainda tem 'run': " + again);
+  if (!/não pode mais ser enviada|já foi enviada/.test(again) && !/pontuação incompatível/.test(again)) {
+    problems.push("2º clique após recusa definitiva: " + again);
+  }
+  if (/já foi enviada/.test(again) && /incompatível/.test(String(g3.ctx.document.getElementById("save-msg").textContent))) {
+    /* unlikely both */
+  }
+  // se o 2º clique só repetiu o texto de recusa, também é aceitável desde que não diga "run";
+  // o esperado é "Esta partida não pode mais ser enviada."
+  if (!/Esta partida não pode mais ser enviada/.test(again)) problems.push("esperado 'Esta partida não pode mais ser enviada.', veio: " + again);
+  // start_run rate_limit
+  const fakeRl = fakeSupabase({ startFail: "rate_limit" });
+  const g4 = bootGame({
+    storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Ana" }) },
+    fetchImpl: fakeRl.handler,
+  });
+  g4.click("btn-enter");
+  g4.click("btn-survival");
+  g4.click("btn-ship-go");
+  await settle();
+  g4.k("k.gameOver()");
+  g4.ctx.document.getElementById("over-name").value = "Ana";
+  g4.click("btn-save-score");
+  await settle();
+  const rl = String(g4.ctx.document.getElementById("save-msg").textContent);
+  if (/sem conexão/.test(rl)) problems.push("start_run com rate_limit não deveria falar de conexão: " + rl);
+  if (!/Muitas partidas seguidas/.test(rl)) problems.push("faltou o aviso de muitas partidas: " + rl);
+  if (problems.length) problems.forEach((m) => fail("E3-FO2/FO3 jogo: " + m));
+  else ok("E3-FO2/FO3: resposta atrasada não vaza; 2º SALVAR espera o envio; recusa definitiva em pt-BR; start_run com limite não fala de conexão");
+} catch (err) {
+  fail("E3-FO2/FO3 jogo: " + (err.message || String(err)));
+}
+
 // E3-TIMEOUT / rede: 8–10 s (aqui 40 ms) viram "network"; 429 não queima a partida; 403 não força refresh; start_run tenta 1x se a rede cair
 try {
   const problems = [];
