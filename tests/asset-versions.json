@@ -1,7 +1,7 @@
 {
-  "_doc": "Linha de base do último bump local do CACHE (v78), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
-  "base": "v78",
-  "cache": 78,
+  "_doc": "Linha de base do último bump local do CACHE (v79), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
+  "base": "v79",
+  "cache": 79,
   "published": {
     "site": "https://caua-maia.github.io/Nave_Space/",
     "branch": "stage-2",
@@ -36,8 +36,8 @@
       "sha256": "463250fe91eda820de51dee8ee1a1d39032cd776dfb02f78cc8ee1e7e73336a5"
     },
     "js/entities.js": {
-      "v": 63,
-      "sha256": "f9e3108327e103ea8b3d896be7cec6d60744b5c21f91a8309c88ab335750ca8e"
+      "v": 65,
+      "sha256": "8ac28e4ad956e5b5727c478e05e14aa5f9cc383f97bbf230e2bf3056557b4cd1"
     },
     "js/save.js": {
       "v": 54,
@@ -64,8 +64,8 @@
       "sha256": "a33121745b608cbe6e9dbab4e35a8a113992891cb3a79d8fca216421739b1cb0"
     },
     "js/megaboss/megaboss-titan.js": {
-      "v": 50,
-      "sha256": "8eb5349ec9bcebfe369324f0cfc1050c18c4c10d570e538ee75627d01268835d"
+      "v": 51,
+      "sha256": "5d81d73a792f811b4c5e6be093704e83e2c4d02bc95395f70953e6eb711fc4dd"
     },
     "js/megaboss/megaboss-survival.js": {
       "v": 47,
@@ -76,8 +76,8 @@
       "sha256": "7ebea31586711e5c371fb82069163519a880cc9a1181cbee8db19681d0af87ef"
     },
     "js/megaboss/megaboss-orbita.js": {
-      "v": 48,
-      "sha256": "8cfd1e6f0aae2eb1aecbdc13cba27314049447d725e58b852a7c183b7a14c3d9"
+      "v": 52,
+      "sha256": "9189804e82bfb20585d8cf8448394625060df1778112364da0f4a91300c70a04"
     },
     "js/easter-egg-stars.js": {
       "v": 8,
