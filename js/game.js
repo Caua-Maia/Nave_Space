@@ -635,6 +635,7 @@
     comboGraceLeft = 0;
     comboWasLocked = false;
     survivalMegaTypeId = "titan";
+    if (typeof SurvivalMega !== "undefined") SurvivalMega.resetRun();
     spawningEnabled = !likeDevLab();
     if (typeof EasterEggStars !== "undefined") EasterEggStars.reset();
     AudioFx.bossWarningStop();

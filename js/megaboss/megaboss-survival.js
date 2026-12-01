@@ -188,6 +188,12 @@ const SurvivalMega = (() => {
     resetEncounterState();
   }
 
+  /** Início de partida: zera o rodízio/escala de megas e o estado de fase herdado da run anterior. */
+  function resetRun() {
+    defeatedCount = 0;
+    resetEncounterState();
+  }
+
   function onVictory() {
     defeatedCount += 1;
     resetEncounterState();
@@ -213,6 +219,7 @@ const SurvivalMega = (() => {
     coreOpen,
     bodyBlocksShots,
     onVictory,
+    resetRun,
     defeatedCount: () => defeatedCount,
     getPhase: () => phase,
     getVulnerableLeft: () => vulnerableLeft,

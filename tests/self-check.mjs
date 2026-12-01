@@ -498,6 +498,43 @@ try {
   fail("T10 D9: " + (err.message || String(err)));
 }
 
+// T11 (D8): contador de megas derrotados (rodízio e escala) zera ao iniciar uma partida
+try {
+  const ctx = freshGameContext();
+  const r = vm.runInContext(
+    `(() => {
+      SurvivalMega.startEncounter();
+      SurvivalMega.onVictory();
+      SurvivalMega.onVictory();
+      const before = SurvivalMega.defeatedCount();
+      const hasReset = typeof SurvivalMega.resetRun === "function";
+      if (hasReset) SurvivalMega.resetRun();
+      return JSON.stringify({
+        before,
+        hasReset,
+        after: SurvivalMega.defeatedCount(),
+        phase: SurvivalMega.getPhase(),
+        vuln: SurvivalMega.getVulnerableLeft(),
+        nextType: SurvivalMega.pickType(SurvivalMega.defeatedCount()),
+      });
+    })()`,
+    ctx
+  );
+  const d = JSON.parse(r);
+  const game = readText("js/game.js");
+  const arena = game.match(/function resetArena\(\) \{([\s\S]*?)\n  \}/);
+  const wired = !!arena && /SurvivalMega\.resetRun\(\)/.test(arena[1]);
+  const problems = [];
+  if (d.before !== 2) problems.push("simulação esperava 2 vitórias, veio " + d.before);
+  if (!d.hasReset || d.after !== 0 || d.phase !== 1 || d.vuln !== 0 || d.nextType !== "titan")
+    problems.push("SurvivalMega não zera o contador/estado ao iniciar run " + JSON.stringify(d));
+  if (!wired) problems.push("resetArena() (início de toda partida) não chama SurvivalMega.resetRun()");
+  if (problems.length) problems.forEach((m) => fail("D8: " + m));
+  else ok("D8: defeatedCount e estado de fase zeram no início de cada partida");
+} catch (err) {
+  fail("T11 D8: " + (err.message || String(err)));
+}
+
 if (failed) {
   console.error("\n" + failed + " falha(s)");
   process.exit(1);
