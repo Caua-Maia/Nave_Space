@@ -460,6 +460,22 @@
     return mode === "survival" || mode === "devlab" || linkHost();
   }
 
+  /** Atalhos de debug (Shift/Alt/Ctrl+F8) só no modo DEV desbloqueado; nunca em partidas que valem ranking. */
+  function debugKeysAllowed() {
+    return likeDevLab() && devLabUnlocked();
+  }
+
+  /** Segunda barreira (além do gate do Input): o loop só obedece aos atalhos se debugKeysAllowed(). */
+  function handleDebugMegaKeys(input) {
+    if (!debugKeysAllowed() || megaEncounterActive()) return;
+    if (input.debugMegaOrbita) announceSurvivalMega("orbita");
+    else if (input.debugMegaPrisma) announceSurvivalMega("prisma");
+    else if (input.debugMegaBoss) {
+      const tid = typeof SurvivalMega !== "undefined" ? SurvivalMega.pickType(SurvivalMega.defeatedCount()) : "titan";
+      announceSurvivalMega(tid);
+    }
+  }
+
   function likeDevLab() {
     return mode === "devlab";
   }
@@ -1873,15 +1889,7 @@
     updateCombo(dt);
     tickSurvivalShipPerks(dt);
 
-    // Atalhos de debug só no modo DEV; nunca em partidas que valem ranking.
-    if (likeDevLab() && !megaEncounterActive()) {
-      if (input.debugMegaOrbita) announceSurvivalMega("orbita");
-      else if (input.debugMegaPrisma) announceSurvivalMega("prisma");
-      else if (input.debugMegaBoss) {
-        const tid = typeof SurvivalMega !== "undefined" ? SurvivalMega.pickType(SurvivalMega.defeatedCount()) : "titan";
-        announceSurvivalMega(tid);
-      }
-    }
+    handleDebugMegaKeys(input);
 
     player.update(dt, input, w, h);
     if (typeof EasterEggStars !== "undefined") {
@@ -2484,7 +2492,7 @@
     wireGameBridge();
 
     Input.attach(canvas);
-    Input.setDebugGate(() => likeDevLab() && devLabUnlocked());
+    Input.setDebugGate(debugKeysAllowed);
     Settings.bind();
     selectedShipId = data().shipId || "lanca";
     resize();

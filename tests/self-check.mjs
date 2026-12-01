@@ -484,14 +484,43 @@ try {
   const ranked = run();
   if (typeof Input.setDebugGate === "function") Input.setDebugGate(() => true);
   const dev = run();
-  const game = readText("js/game.js");
-  const gateWired = /Input\.setDebugGate\(\s*\(\)\s*=>\s*likeDevLab\(\)/.test(game);
-  const updateGuard = /if \(likeDevLab\(\) && !megaEncounterActive\(\)\) \{\s*if \(input\.debugMegaOrbita\)/.test(game);
+  // Lado do jogo, comportamental: roda debugKeysAllowed + handleDebugMegaKeys reais de js/game.js em cada modo.
+  const gameSide = gameFnSource("debugKeysAllowed") + gameFnSource("handleDebugMegaKeys");
+  const pressAll = (mode, unlocked) => {
+    const gctx = freshGameContext();
+    Object.assign(gctx, { calls: [] });
+    vm.runInContext(
+      `(() => {
+        const likeDevLab = () => ${JSON.stringify(mode)} === "devlab";
+        const devLabUnlocked = () => ${unlocked};
+        const megaEncounterActive = () => false;
+        const announceSurvivalMega = (t) => calls.push(t);
+        ${gameSide}
+        handleDebugMegaKeys({ debugMegaOrbita: true });
+        handleDebugMegaKeys({ debugMegaPrisma: true });
+        handleDebugMegaKeys({ debugMegaBoss: true });
+        calls.push("gate=" + debugKeysAllowed());
+      })()`,
+      gctx
+    );
+    return gctx.calls.join(",");
+  };
+  const modes = {
+    survival: pressAll("survival", true),
+    story: pressAll("story", true),
+    link: pressAll("link", true),
+    devlabTrancado: pressAll("devlab", false),
+    devlab: pressAll("devlab", true),
+  };
+  // Guarda de texto (não comportamental): o init entrega ao Input o mesmo predicado testado acima.
+  const gateWired = /Input\.setDebugGate\(debugKeysAllowed\)/.test(readText("js/game.js"));
   const problems = [];
   if (ranked.some(Boolean)) problems.push("atalhos F8 ativos fora do modo DEV " + JSON.stringify(ranked));
   if (!dev.every(Boolean)) problems.push("atalhos F8 não funcionam no modo DEV " + JSON.stringify(dev));
-  if (!gateWired) problems.push("game.js não liga Input.setDebugGate ao modo DEV");
-  if (!updateGuard) problems.push("game.js aceita atalhos de debug fora do modo DEV");
+  for (const k of ["survival", "story", "link", "devlabTrancado"])
+    if (modes[k] !== "gate=false") problems.push("game.js obedece atalhos de debug em " + k + ": " + modes[k]);
+  if (modes.devlab !== "orbita,prisma,titan,gate=true") problems.push("atalhos não funcionam no DEV desbloqueado: " + modes.devlab);
+  if (!gateWired) problems.push("init não liga Input.setDebugGate(debugKeysAllowed)");
   if (problems.length) problems.forEach((m) => fail("D9: " + m));
   else ok("D9: Shift/Alt/Ctrl+F8 só disparam no modo DEV (ranqueado ignora)");
 } catch (err) {
@@ -521,14 +550,38 @@ try {
     ctx
   );
   const d = JSON.parse(r);
-  const game = readText("js/game.js");
-  const arena = game.match(/function resetArena\(\) \{([\s\S]*?)\n  \}/);
-  const wired = !!arena && /SurvivalMega\.resetRun\(\)/.test(arena[1]);
+  // Comportamental: roda o resetArena real de js/game.js depois de 2 vitórias e confere o SurvivalMega.
+  const actx = freshGameContext();
+  const a = JSON.parse(
+    vm.runInContext(
+      `(() => {
+        const w = 1280, h = 720, selectedShipId = "lanca", mode = "survival";
+        const likeDevLab = () => false;
+        const linkHost = () => false;
+        const drainBullets = () => {};
+        const drainEnemies = () => {};
+        const els = {};
+        let player, bullets = [], heartShots, emillyWasOn, rocks, enemies = [], bosses, particles, powers, combo, comboTime,
+          comboSinceHit, hitStopLeft, stageScore, wave, elapsed, spawnRock, spawnEnemy, spawnHeal, shake, bossPhase, stageDone,
+          surgeTimer, diffTier, survJitter, survJitterSec, megaBoss, bossDrones, bossDroneTimer, bossState, bossIntroTimer,
+          bossWarnTimer, comboGraceLeft, comboWasLocked, survivalMegaTypeId, spawningEnabled;
+        ${gameFnSource("resetArena")}
+        SurvivalMega.startEncounter();
+        SurvivalMega.onVictory();
+        SurvivalMega.onVictory();
+        const before = SurvivalMega.defeatedCount();
+        resetArena();
+        return JSON.stringify({ before, after: SurvivalMega.defeatedCount(), next: SurvivalMega.pickType(SurvivalMega.defeatedCount()) });
+      })()`,
+      actx
+    )
+  );
+  const wired = a.before === 2 && a.after === 0 && a.next === "titan";
   const problems = [];
   if (d.before !== 2) problems.push("simulação esperava 2 vitórias, veio " + d.before);
   if (!d.hasReset || d.after !== 0 || d.phase !== 1 || d.vuln !== 0 || d.nextType !== "titan")
     problems.push("SurvivalMega não zera o contador/estado ao iniciar run " + JSON.stringify(d));
-  if (!wired) problems.push("resetArena() (início de toda partida) não chama SurvivalMega.resetRun()");
+  if (!wired) problems.push("resetArena() (início de toda partida) não zera o SurvivalMega " + JSON.stringify(a));
   if (problems.length) problems.forEach((m) => fail("D8: " + m));
   else ok("D8: defeatedCount e estado de fase zeram no início de cada partida");
 } catch (err) {
