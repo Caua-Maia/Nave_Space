@@ -1911,6 +1911,9 @@
       if (dr.kind === "repair" && dr.delivered) {
         burst(dr.x, dr.y, "#7dff9a", 16, 240);
         AudioFx.heal();
+      } else if (dr.kind === "kamikaze") {
+        burst(dr.x, dr.y, "#ff3355", 14, 240);
+        AudioFx.explode(2);
       }
       bossDrones.splice(di, 1);
     }

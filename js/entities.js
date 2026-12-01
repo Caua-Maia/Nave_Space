@@ -532,6 +532,9 @@ function megaBeamDamage(ship, amount) {
 
 /* Mega bosses: js/megaboss/*.js */
 
+/** Teto de vida do kamikaze (s): garante remoção mesmo se o alvo ficar inalcançável. */
+const KAMIKAZE_MAX_LIFE = 10;
+
 class BossDrone {
   constructor(x, y, kind, target) {
     this.x = x;
@@ -605,13 +608,25 @@ class BossDrone {
       if (d < 22) this.deliverRepair(spot);
       return;
     }
+    // Kamikaze: voa em linha reta até o ponto travado e detona ao chegar.
+    // Sem wrap: ele nasce fora da tela (x = w + 50) e o wrap o teleportava para a borda oposta.
+    if (this.t >= KAMIKAZE_MAX_LIFE) {
+      this.spent = true;
+      return;
+    }
     const dx = this.lockedX - this.x;
     const dy = this.lockedY - this.y;
-    const d = Math.hypot(dx, dy) || 1;
+    const d = Math.hypot(dx, dy);
     this.speed = Math.min(420, this.speed + 140 * dt);
-    this.x += (dx / d) * this.speed * dt;
-    this.y += (dy / d) * this.speed * dt;
-    wrap(this, w, h, this.r);
+    const stepLen = this.speed * dt;
+    if (d <= stepLen) {
+      this.x = this.lockedX;
+      this.y = this.lockedY;
+      this.spent = true;
+      return;
+    }
+    this.x += (dx / d) * stepLen;
+    this.y += (dy / d) * stepLen;
   }
   draw(ctx) {
     ctx.save();

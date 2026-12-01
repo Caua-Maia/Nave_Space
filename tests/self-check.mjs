@@ -425,6 +425,38 @@ try {
   fail("T8 A5: " + (err.message || String(err)));
 }
 
+// T9 (B1 + B2): kamikaze nasce do lado certo e sai de cena ao chegar no ponto travado
+try {
+  const ctx = freshGameContext();
+  const r = vm.runInContext(
+    `(() => {
+      const W = 1920, H = 1080, dt = 1 / 60;
+      const d = new BossDrone(W + 50, 500, "kamikaze", { x: 400, y: 600 });
+      d.update(dt, W, H, null, null);
+      const xAfterFirst = d.x;
+      let spentAt = -1;
+      for (let i = 1; i < 60 * 12; i++) {
+        d.update(dt, W, H, null, null);
+        if (d.spent) { spentAt = i * dt; break; }
+      }
+      const stuck = new BossDrone(100, 100, "kamikaze", { x: NaN, y: NaN });
+      for (let i = 0; i < 60 * 12 && !stuck.spent; i++) stuck.update(dt, W, H, null, null);
+      return JSON.stringify({ xAfterFirst, spentAt, x: d.x, y: d.y, stuckSpent: stuck.spent });
+    })()`,
+    ctx
+  );
+  const d = JSON.parse(r);
+  const problems = [];
+  if (!(d.xAfterFirst > 1920)) problems.push("B2: kamikaze teletransportado no spawn (x no 1º frame = " + d.xAfterFirst + ")");
+  if (d.spentAt < 0) problems.push("B1: kamikaze nunca é removido (fica no ponto travado)");
+  else if (Math.hypot(d.x - 400, d.y - 600) > 1) problems.push("B1: kamikaze removido longe do alvo");
+  if (!d.stuckSpent) problems.push("B1: kamikaze sem alvo válido não expira");
+  if (problems.length) problems.forEach((m) => fail(m));
+  else ok("B1/B2: kamikaze entra pela direita e detona ao chegar (" + d.spentAt.toFixed(2) + " s)");
+} catch (err) {
+  fail("T9 B1/B2: " + (err.message || String(err)));
+}
+
 if (failed) {
   console.error("\n" + failed + " falha(s)");
   process.exit(1);
