@@ -1,3 +1,8 @@
+js/dev/dev-secret.local.js
+.env
+.env.*
+.cursor/
+.cursorrules
 .playwright-mcp/
 *.png
 !icons/*.png

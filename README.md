@@ -8,7 +8,11 @@ Depois de ativar o GitHub Pages (Settings → Pages → **GitHub Actions**), o S
 
 **https://caua-maia.github.io/Nave_Space/**
 
-Passo a passo completo: [docs/JOGAR-E-APK.md](docs/JOGAR-E-APK.md) (seção GitHub Pages).
+Passo a passo completo: [docs/guias/JOGAR-E-APK.md](docs/guias/JOGAR-E-APK.md) (seção GitHub Pages).
+
+Mapa da pasta `docs/`: [docs/README.md](docs/README.md).
+
+Remediação em etapas (arquitetura, ranking, testes): [docs/roadmap/REMEDIACAO.md](docs/roadmap/REMEDIACAO.md). Contratos locais: `node tests/self-check.mjs`.
 
 ## Como jogar (local)
 
@@ -62,5 +66,5 @@ WASD move, mouse mira, clique ou Espaço atira, Esc pausa, Enter inicia.
 ### Ranking e nuvem
 
 - Local: `space-survivor-save-v3` · Global: Supabase (`js/cloud.js`)
-- Migração SQL (ordem): `docs/supabase-pilot-id.sql` → `supabase-pilot-id-rls-step3.sql` → `supabase-pilot-id-guard-step4.sql`
-- Detalhes: [docs/PILOT-ID-ETAPAS.md](docs/PILOT-ID-ETAPAS.md)
+- Migração SQL (ordem): `docs/supabase/supabase-pilot-id.sql` → `supabase-pilot-id-rls-step3.sql` → `supabase-pilot-id-guard-step4.sql`
+- Detalhes: [docs/guias/PILOT-ID-ETAPAS.md](docs/guias/PILOT-ID-ETAPAS.md)

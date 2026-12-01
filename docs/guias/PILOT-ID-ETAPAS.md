@@ -9,7 +9,7 @@
 
 ## Etapa 2 ✅ (Supabase + cliente)
 
-**Antes de testar online:** rodar `docs/supabase-pilot-id.sql` no SQL Editor do Supabase.
+**Antes de testar online:** rodar `docs/supabase/supabase-pilot-id.sql` no SQL Editor do Supabase.
 
 1. `pilots`: upsert por `id` (`on_conflict=id`).
 2. `scores`: campo `pilot_id` no POST.
@@ -19,14 +19,14 @@
 
 ## Etapa 3 ✅ — RLS e feedback de save na nuvem
 
-**SQL:** `docs/supabase-pilot-id-rls-step3.sql` (rodar após a etapa 2).
+**SQL:** `docs/supabase/supabase-pilot-id-rls-step3.sql` (rodar após a etapa 2).
 
 - Game over / vitória: mensagens **local**, **global** ou **nuvem indisponível**.
 - Estados: "Salvando no ranking…" enquanto `pushScore` responde.
 
 ## Etapa 4 ✅ — Anti-abuso leve
 
-**SQL:** `docs/supabase-pilot-id-guard-step4.sql`
+**SQL:** `docs/supabase/supabase-pilot-id-guard-step4.sql`
 
 - Cliente: `validateScorePush` antes do POST (onda/fase/campanha × score).
 - Servidor: trigger `guard_score_insert` — até **20 envios / 5 min** por `pilot_id`; mesmos tetos de score.
@@ -39,7 +39,7 @@ Limites (sobrevivência): `score ≤ max(800k, onda × 12M)` — cobre runs long
 ## Checklist deploy (GitHub Pages + Supabase)
 
 1. Publicar JS/CSS/HTML no Pages (workflow ou push na branch publicada).
-2. Supabase SQL, nesta ordem: `supabase-pilot-id.sql` → `supabase-pilot-id-rls-step3.sql` → `supabase-pilot-id-guard-step4.sql`.
+2. Supabase SQL, nesta ordem: `docs/supabase/supabase-pilot-id.sql` → `supabase-pilot-id-rls-step3.sql` → `supabase-pilot-id-guard-step4.sql`.
 3. Ctrl+F5 no site publicado; conferir menu **conta #XXXX** e salvar uma run de teste.
 4. Abrir **RANKING** e validar entrada global.
 

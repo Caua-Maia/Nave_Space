@@ -10,7 +10,7 @@
 |------|-----------|------|---------------|------|
 | Lança | 340 | 100 | 1× | Padrão (homing ao acertar) |
 | Dardo | 442 (+30%) | 50 | **2×** (`incomingDmgMul`) | Cadência alta (`gap` 0.048) |
-| Bastião | 272 (−20%) | 300 (3×) | 1× | **5 pellets** spread 0.26 |
+| Bastião | 272 (−20%) | 300 (3×) | 1× | **2 tiros retos** (T: hex) |
 
 Cor do Bastião: `#ffb347`.
 

@@ -1,6 +1,8 @@
 # Inserir pontuação manualmente no ranking (local)
 
-O ranking **local** fica em `localStorage`, chave `space-survivor-save-v2`, nos arrays `survivalBoard` e `storyBoard`.
+O ranking **local** fica em `localStorage`, chave **`space-survivor-save-v3`**, nos arrays `survivalBoard` e `storyBoard`.
+
+(Migração: ao carregar, o jogo remove chaves v1/v2 antigas e usa só v3.)
 
 Cada save tem `pilotId` (UUID). No top 10 o jogo deduplica por **conta**, não só por nome. Use o mesmo `pilotId` do save na entrada manual para não colidir com outro piloto de mesmo nome.
 
@@ -10,10 +12,10 @@ Abra o jogo no **mesmo domínio** onde a jogadora joga (ex.: GitHub Pages), pres
 
 ```javascript
 (function () {
-  const KEY = "space-survivor-save-v2";
+  const KEY = "space-survivor-save-v3";
   const raw = localStorage.getItem(KEY);
   if (!raw) {
-    alert("Sem save v2 neste site.");
+    alert("Sem save v3 neste site.");
     return;
   }
   const data = JSON.parse(raw);
@@ -38,4 +40,4 @@ Depois **recarregue** a página (ideal **Ctrl+F5**).
 
 ## Ranking global (nuvem)
 
-`Cloud.pushScore` envia para o Supabase com `pilot_id` + nome. Limites de plausibilidade e rate limit aplicam na nuvem (ver `docs/PILOT-ID-ETAPAS.md`). Inserção manual: tabela `scores` no painel Supabase, preencher `pilot_id` se quiser associar à conta correta.
+`Cloud.pushScore` envia para o Supabase com `pilot_id` + nome + `integrity_token`. Limites de plausibilidade no cliente e trigger no Postgres (ver [PILOT-ID-ETAPAS.md](PILOT-ID-ETAPAS.md) e [roadmap/FASE1-seguranca.md](../roadmap/FASE1-seguranca.md)). Inserção manual no painel: tabela `scores`, preencher `pilot_id` e hash válido se quiser linha aceita.

@@ -5,12 +5,14 @@
 1. **`js/integrity.js`** — Gera `integrity_token` = SHA-256 hex de  
    `mode|score|play_seconds|pilot_id|salt` (salt alinhado ao SQL).
 2. **`js/cloud.js`** — Envia `play_seconds` e `integrity_token` no POST em `scores`.
-3. **`js/game.js`** — Estado da partida permanece no closure do módulo; só `window.SpaceSurvivor.start()` inicia o jogo (não há mais `Game` global).
+3. **`js/game.js`** — Estado da partida no closure; boot só via `window.SpaceSurvivor.start()` (sem `window.Game`).
 4. **`js/main.js`** — Chama `SpaceSurvivor.start()`.
+
+Evolução planejada: [REMEDIACAO.md](REMEDIACAO.md) (etapas 2–4).
 
 ## Deploy Supabase
 
-1. Rode `docs/supabase-score-integrity-fase1.sql` no SQL Editor.
+1. Rode `docs/supabase/supabase-score-integrity-fase1.sql` no SQL Editor.
 2. Confirme que o salt em `private.score_integrity` é **igual** ao de `js/integrity.js`.
 3. Para rotacionar o salt: atualize a linha em `private.score_integrity` e publique nova versão do jogo no mesmo deploy.
 
