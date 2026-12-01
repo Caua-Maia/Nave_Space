@@ -104,10 +104,15 @@ const GameUi = (() => {
     e.btnPauseSave.disabled = !canSave;
   }
 
+  /** Fases da história, ou 0 quando o modo não está carregado (story.js fora do index). */
+  function storyStageCount() {
+    return typeof Story !== "undefined" && Story.stages ? Story.stages.length : 0;
+  }
+
   function refreshTitle() {
     const e = els();
     const s = api.data();
-    e.pilotName.value = s.name;
+    if (e.pilotName) e.pilotName.value = s.name;
     const idHint = pilotIdHint(s);
     let sess = s.session;
     if (sess && sess.mode === "survival") {
@@ -116,19 +121,25 @@ const GameUi = (() => {
     }
     syncCoopButton();
     if (e.btnDev) e.btnDev.classList.toggle("hidden", !api.devLabUnlocked());
+    const stages = storyStageCount();
+    const story = stages > 0;
+    if (e.btnContinue) e.btnContinue.classList.toggle("hidden", !(story && sess && sess.mode === "story"));
+    if (!e.storySave) return;
+    if (!story) {
+      e.storySave.textContent = s.name
+        ? `${s.name}${idHint}`
+        : `Conta${idHint} criada. Digite um nome para gravar no ranking.`;
+      return;
+    }
     if (sess && sess.mode === "story") {
-      e.btnContinue.classList.remove("hidden");
       const extra = `fase ${sess.stageId} · ${formatTime(sess.elapsed)}`;
       e.storySave.textContent = `Partida salva (${extra}). CONTINUAR retoma de onde parou.`;
+    } else if (s.story.cleared >= stages) {
+      e.storySave.textContent = `${s.name || "Piloto"}${idHint} · campanha completa · recorde local salvo`;
     } else {
-      e.btnContinue.classList.add("hidden");
-      if (s.story.cleared >= Story.stages.length) {
-        e.storySave.textContent = `${s.name || "Piloto"}${idHint} · campanha completa · recorde local salvo`;
-      } else {
-        e.storySave.textContent = s.name
-          ? `${s.name}${idHint} · história na fase ${s.story.nextStage} / ${Story.stages.length} · score campanha ${s.story.campaignScore.toLocaleString("pt-BR")}`
-          : `Conta${idHint} criada. Digite um nome para gravar ranking e progresso da história.`;
-      }
+      e.storySave.textContent = s.name
+        ? `${s.name}${idHint} · história na fase ${s.story.nextStage} / ${stages} · score campanha ${s.story.campaignScore.toLocaleString("pt-BR")}`
+        : `Conta${idHint} criada. Digite um nome para gravar ranking e progresso da história.`;
     }
   }
 

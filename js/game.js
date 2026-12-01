@@ -1739,59 +1739,70 @@
   }
 
   function rememberPilot() {
-    GameLink.rememberPilot();
+    if (typeof GameLink !== "undefined") GameLink.rememberPilot();
   }
 
   function pilotHello() {
-    GameLink.pilotHello();
+    if (typeof GameLink !== "undefined") GameLink.pilotHello();
   }
 
   function attachMate() {
-    GameLink.attachMate();
+    if (typeof GameLink !== "undefined") GameLink.attachMate();
   }
 
   function startHelloPulse(inLobby) {
-    GameLink.startHelloPulse(inLobby);
+    if (typeof GameLink !== "undefined") GameLink.startHelloPulse(inLobby);
   }
 
+  /** Subtítulo do hangar. Sobrevivência e DEV ficam no core; as salas do online delegam ao GameLink (se carregado). */
   function syncShipSubtitle() {
-    GameLink.syncShipSubtitle();
+    if ((pendingMode === "link-host" || pendingMode === "link-guest") && typeof GameLink !== "undefined") {
+      GameLink.syncShipSubtitle();
+      return;
+    }
+    if (!els.shipSubtitle) return;
+    if (pendingMode === "devlab") {
+      const label = pendingDevFight && pendingDevFight.label ? pendingDevFight.label : "o alvo";
+      els.shipSubtitle.textContent = `Lab DEV · ${label}. Teste Lança, Dardo e Bastião neste confronto.`;
+    } else {
+      els.shipSubtitle.textContent = "Lança equilibrada. Dardo rápido e frágil. Bastião tank, 2 tiros retos.";
+    }
   }
 
   function refreshLinkLobby() {
-    GameLink.refreshLinkLobby();
+    if (typeof GameLink !== "undefined") GameLink.refreshLinkLobby();
   }
 
   function openLinkLobby() {
-    GameLink.openLinkLobby();
+    if (typeof GameLink !== "undefined") GameLink.openLinkLobby();
   }
 
   function hostStartLink() {
-    GameLink.hostStartLink();
+    if (typeof GameLink !== "undefined") GameLink.hostStartLink();
   }
 
   function leaveLinkLobby() {
-    GameLink.leaveLinkLobby();
+    if (typeof GameLink !== "undefined") GameLink.leaveLinkLobby();
   }
 
   function startLinkArena() {
-    GameLink.startLinkArena();
+    if (typeof GameLink !== "undefined") GameLink.startLinkArena();
   }
 
   function openLink() {
-    GameLink.openLink();
+    if (typeof GameLink !== "undefined") GameLink.openLink();
   }
 
   function createRoom() {
-    GameLink.createRoom();
+    if (typeof GameLink !== "undefined") GameLink.createRoom();
   }
 
   function enterRoom() {
-    GameLink.enterRoom();
+    if (typeof GameLink !== "undefined") GameLink.enterRoom();
   }
 
   function onNet(type, msg) {
-    GameLink.onNet(type, msg);
+    if (typeof GameLink !== "undefined") GameLink.onNet(type, msg);
   }
 
   function strike(ship, dmg) {
@@ -2196,30 +2207,35 @@
     startSurvival(true);
   }
 
+  /** addEventListener com null-guard: elemento fora do DOM (modo desligado) não derruba o boot. */
+  function listen(el, ev, fn) {
+    if (el) el.addEventListener(ev, fn);
+  }
+
   function bind() {
     bindUiShield();
-    els.btnLink.addEventListener("click", openLink);
-    els.btnLinkHost.addEventListener("click", createRoom);
-    els.btnLinkJoin.addEventListener("click", enterRoom);
-    els.btnLinkBack.addEventListener("click", goMenu);
-    els.btnLinkStart.addEventListener("click", hostStartLink);
-    els.btnLinkLobbyBack.addEventListener("click", leaveLinkLobby);
-    els.linkCode.addEventListener("input", () => {
+    listen(els.btnLink, "click", openLink);
+    listen(els.btnLinkHost, "click", createRoom);
+    listen(els.btnLinkJoin, "click", enterRoom);
+    listen(els.btnLinkBack, "click", goMenu);
+    listen(els.btnLinkStart, "click", hostStartLink);
+    listen(els.btnLinkLobbyBack, "click", leaveLinkLobby);
+    listen(els.linkCode, "input", () => {
       els.linkCode.value = els.linkCode.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
     });
-    els.btnStory.addEventListener("click", () => openHangar("story"));
-    els.btnSurvival.addEventListener("click", () => openHangar("survival"));
-    if (els.btnDev) els.btnDev.addEventListener("click", openDevLab);
-    if (els.btnDevBack) els.btnDevBack.addEventListener("click", goMenu);
+    listen(els.btnStory, "click", () => openHangar("story"));
+    listen(els.btnSurvival, "click", () => openHangar("survival"));
+    if (els.btnDev) listen(els.btnDev, "click", openDevLab);
+    if (els.btnDevBack) listen(els.btnDevBack, "click", goMenu);
     if (els.viewDev) {
-      els.viewDev.addEventListener("click", (ev) => {
+      listen(els.viewDev, "click", (ev) => {
         const btn = ev.target.closest("[data-dev-fight]");
         if (!btn) return;
         pickDevFight(btn.dataset.devFight);
       });
     }
-    els.btnShipGo.addEventListener("click", confirmShip);
-    els.btnShipBack.addEventListener("click", () => {
+    listen(els.btnShipGo, "click", confirmShip);
+    listen(els.btnShipBack, "click", () => {
       if (pendingMode === "link-host" || pendingMode === "link-guest") {
         pendingMode = "survival";
         state = "link";
@@ -2232,43 +2248,43 @@
       }
       goMenu();
     });
-    els.shipGrid.addEventListener("click", (ev) => {
+    listen(els.shipGrid, "click", (ev) => {
       const card = ev.target.closest("[data-ship]");
       if (!card) return;
       selectedShipId = card.dataset.ship;
       paintShips();
     });
-    els.btnContinue.addEventListener("click", continueSavedRun);
-    els.btnEnter.addEventListener("click", enterHangar);
-    els.btnHelp.addEventListener("click", () => {
+    listen(els.btnContinue, "click", continueSavedRun);
+    listen(els.btnEnter, "click", enterHangar);
+    listen(els.btnHelp, "click", () => {
       if (typeof HelpControls !== "undefined") HelpControls.apply();
       state = "help";
       showView("help");
     });
-    els.btnHelpBack.addEventListener("click", goMenu);
+    listen(els.btnHelpBack, "click", goMenu);
     window.addEventListener("gamepadconnected", () => {
       if (state === "help" && typeof HelpControls !== "undefined") HelpControls.apply();
     });
-    els.btnOptions.addEventListener("click", openOptions);
-    els.btnPauseOptions.addEventListener("click", openOptions);
-    els.btnOptBack.addEventListener("click", closeOptions);
-    els.btnOptLayout.addEventListener("click", openLayoutEdit);
-    els.btnOptReset.addEventListener("click", () => Settings.reset());
+    listen(els.btnOptions, "click", openOptions);
+    listen(els.btnPauseOptions, "click", openOptions);
+    listen(els.btnOptBack, "click", closeOptions);
+    listen(els.btnOptLayout, "click", openLayoutEdit);
+    listen(els.btnOptReset, "click", () => Settings.reset());
     const optView = document.getElementById("view-options");
     if (optView) optView.addEventListener("change", () => syncCoopButton());
     const btnOptTestTouch = document.getElementById("btn-opt-test-touch");
-    if (els.btnOptTest) els.btnOptTest.addEventListener("click", () => Settings.test());
+    if (els.btnOptTest) listen(els.btnOptTest, "click", () => Settings.test());
     if (btnOptTestTouch) btnOptTestTouch.addEventListener("click", () => Settings.test());
-    els.btnRanks.addEventListener("click", () => {
+    listen(els.btnRanks, "click", () => {
       fillRanks();
       state = "ranks";
       showView("ranks");
     });
-    els.btnRanksBack.addEventListener("click", goMenu);
-    els.btnBriefGo.addEventListener("click", () => startStoryStage(pendingStage));
-    els.btnBriefBack.addEventListener("click", goMenu);
-    els.btnResume.addEventListener("click", pauseToggle);
-    els.btnPauseSave.addEventListener("click", () => {
+    listen(els.btnRanksBack, "click", goMenu);
+    listen(els.btnBriefGo, "click", () => startStoryStage(pendingStage));
+    listen(els.btnBriefBack, "click", goMenu);
+    listen(els.btnResume, "click", pauseToggle);
+    listen(els.btnPauseSave, "click", () => {
       if (saveRunSession()) {
         els.flash.textContent = "SALVO";
         els.flash.style.opacity = "1";
@@ -2277,11 +2293,11 @@
         }, 500);
       }
     });
-    els.btnPauseMenu.addEventListener("click", () => {
+    listen(els.btnPauseMenu, "click", () => {
       saveRunSession();
       goMenu();
     });
-    els.btnSaveScore.addEventListener("click", () => {
+    listen(els.btnSaveScore, "click", () => {
       if (mode === "link" || likeDevLab()) return;
       const name = commitName(els.overName.value);
       const shipId = data().shipId;
@@ -2302,15 +2318,15 @@
         playSeconds: Math.floor(elapsed),
       });
     });
-    els.btnRetry.addEventListener("click", () => {
+    listen(els.btnRetry, "click", () => {
       if (mode === "story") startStoryStage(stageId);
       else if (likeDevLab()) startDevLab();
       else startSurvival();
     });
-    els.btnOverMenu.addEventListener("click", goMenu);
-    els.btnNext.addEventListener("click", () => startStoryStage(stageId + 1));
-    els.btnClearMenu.addEventListener("click", goMenu);
-    els.btnWinSave.addEventListener("click", () => {
+    listen(els.btnOverMenu, "click", goMenu);
+    listen(els.btnNext, "click", () => startStoryStage(stageId + 1));
+    listen(els.btnClearMenu, "click", goMenu);
+    listen(els.btnWinSave, "click", () => {
       const name = commitName(els.winName.value);
       const sig = saveRunSignature(name);
       if (scoreSaved && sig === lastSaveSignature) {
@@ -2328,8 +2344,8 @@
         playSeconds: Math.floor(elapsed),
       });
     });
-    els.btnWinMenu.addEventListener("click", goMenu);
-    els.pilotName.addEventListener("change", () => commitName(els.pilotName.value));
+    listen(els.btnWinMenu, "click", goMenu);
+    listen(els.pilotName, "change", () => commitName(els.pilotName.value));
   }
 
   function wireGameBridge() {
@@ -2541,11 +2557,11 @@
         },
       });
     }
-    Net.on(onNet);
+    if (typeof Net !== "undefined") Net.on(onNet);
     refreshTitle();
     purgeSurvivalSession();
     if (typeof Cloud !== "undefined") {
-      Cloud.watchCoop(() => syncCoopButton());
+      if (typeof Net !== "undefined") Cloud.watchCoop(() => syncCoopButton());
       Cloud.pull().then(() => refreshTitle());
     }
     syncCoopButton();

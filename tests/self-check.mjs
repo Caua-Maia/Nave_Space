@@ -915,6 +915,258 @@ try {
   fail("E2-T1 features.js: " + (err.message || String(err)));
 }
 
+/**
+ * Boot do jogo inteiro no vm com um DOM falso (sem browser e sem rede).
+ * - dropIds: ids que "não existem" no DOM (getElementById devolve null);
+ * - skipScripts: scripts do index.html que não são carregados;
+ * - prunedByFeatures: Features.prune devolve os elementos [data-feature] do index.html para os modos desligados.
+ * Elementos guardam listeners: click(id) dispara o "click" registrado no bind().
+ * Rede bloqueada: fetch nunca resolve (só registra a URL) e WebSocket conta e lança.
+ */
+function bootGame({ skipScripts = [], dropIds = [] } = {}) {
+  const log = { ws: 0, intervals: [], fetches: [], alerts: [], pruned: [] };
+  const drop = new Set(dropIds);
+  const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((x) => x[1]));
+  const featureNodes = featureElements(indexHtml);
+  const elements = new Map();
+  let rafCb = null;
+  const stub = (name) => {
+    const store = {};
+    const listeners = {};
+    const classes = new Set();
+    return new Proxy(function () {}, {
+      get(t, k) {
+        if (k === Symbol.toPrimitive || k === "valueOf") return () => 0;
+        if (k === "toString") return () => "";
+        if (k === "then") return undefined;
+        if (k in store) return store[k];
+        if (k === "classList")
+          return (store.classList = {
+            add: (...c) => c.forEach((x) => classes.add(x)),
+            remove: (...c) => c.forEach((x) => classes.delete(x)),
+            toggle: (c, f) => {
+              const on = f === undefined ? !classes.has(c) : !!f;
+              if (on) classes.add(c);
+              else classes.delete(c);
+              return on;
+            },
+            contains: (c) => classes.has(c),
+          });
+        if (k === "dataset") return (store.dataset = {});
+        if (k === "style") return (store.style = { setProperty() {}, removeProperty() {}, getPropertyValue: () => "" });
+        if (k === "addEventListener") return (ev, fn) => (listeners[ev] = listeners[ev] || []).push(fn);
+        if (k === "removeEventListener") return () => {};
+        if (k === "click" || k === "dispatch")
+          return (ev) => (listeners[typeof ev === "string" ? ev : "click"] || []).forEach((fn) => fn({ target: { closest: () => null } }));
+        if (k === "value" || k === "textContent" || k === "innerHTML") return "";
+        if (k === "checked" || k === "disabled") return false;
+        if (k === "length") return 0;
+        if (k === "id") return name;
+        return stub(name + "." + String(k));
+      },
+      set(t, k, v) {
+        store[k] = v;
+        return true;
+      },
+      apply() {
+        return stub(name + "()");
+      },
+    });
+  };
+  const document = {
+    getElementById: (id) => {
+      if (drop.has(id) || !htmlIds.has(id)) return null;
+      if (!elements.has(id)) elements.set(id, stub("#" + id));
+      return elements.get(id);
+    },
+    querySelectorAll: (sel) => {
+      const m = [...String(sel).matchAll(/\[data-feature="([^"]+)"\]/g)].map((x) => x[1]);
+      if (!m.length) return [];
+      return featureNodes
+        .filter((n) => m.includes(n.feature))
+        .map((n) => ({
+          remove() {
+            log.pruned.push(n.feature + ":" + n.tag + (n.id ? "#" + n.id : ""));
+            n.ids.forEach((id) => drop.add(id));
+          },
+        }));
+    },
+    querySelector: () => null,
+    createElement: (t) => stub("<" + t + ">"),
+    addEventListener() {},
+    removeEventListener() {},
+    body: stub("body"),
+    head: stub("head"),
+    documentElement: stub("html"),
+    activeElement: null,
+    hidden: false,
+    fullscreenElement: null,
+  };
+  const ls = new Map();
+  const ctx = {
+    console,
+    crypto: globalThis.crypto,
+    TextEncoder,
+    URL,
+    URLSearchParams,
+    document,
+    navigator: { userAgent: "node", getGamepads: () => [], maxTouchPoints: 0, platform: "Linux", vibrate() {} },
+    location: { href: "https://example.test/", search: "", hash: "", pathname: "/", origin: "https://example.test", hostname: "example.test" },
+    history: { replaceState() {} },
+    localStorage: {
+      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+      setItem: (k, v) => ls.set(k, String(v)),
+      removeItem: (k) => ls.delete(k),
+      clear: () => ls.clear(),
+    },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+    requestAnimationFrame: (cb) => {
+      rafCb = cb;
+      return 1;
+    },
+    cancelAnimationFrame() {},
+    setTimeout: () => 0,
+    clearTimeout() {},
+    setInterval: (fn, ms) => {
+      log.intervals.push(ms);
+      return log.intervals.length;
+    },
+    clearInterval() {},
+    fetch: (url) => {
+      log.fetches.push(String(url));
+      return new Promise(() => {});
+    },
+    WebSocket: function () {
+      log.ws += 1;
+      throw new Error("WebSocket bloqueado no teste");
+    },
+    alert: (m) => log.alerts.push(String(m)),
+    confirm: () => true,
+    performance: { now: () => 0 },
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    innerWidth: 1280,
+    innerHeight: 720,
+    devicePixelRatio: 1,
+    addEventListener() {},
+    removeEventListener() {},
+    screen: { orientation: null },
+  };
+  vm.createContext(ctx);
+  vm.runInContext("globalThis.window = globalThis; globalThis.self = globalThis;", ctx);
+  const scripts = [...indexHtml.matchAll(/<script\s+[^>]*src="([^"]+)"/g)].map((x) => stripQuery(x[1])).filter((f) => !skipScripts.includes(f));
+  for (const f of scripts) vm.runInContext(readText(f), ctx, { filename: f });
+  vm.runInContext("window.SpaceSurvivor.start()", ctx);
+  const api = {
+    ctx,
+    log,
+    scripts,
+    click: (id) => {
+      const el = document.getElementById(id);
+      if (!el) throw new Error("#" + id + " não existe no DOM");
+      el.click();
+    },
+    frames: (n) => {
+      for (let i = 1; i <= n; i++) if (rafCb) rafCb(i * 16.7);
+    },
+    k: (expr) => vm.runInContext("(() => { const k = GameBridge.k; return " + expr + "; })()", ctx),
+    has: (id) => !!document.getElementById(id),
+  };
+  return api;
+}
+
+/** Elementos do index.html com data-feature: { feature, tag, id, ids[] } (ids = o próprio e os descendentes). */
+function featureElements(html) {
+  const VOID = new Set(["input", "br", "img", "meta", "link", "hr", "source", "polygon", "path", "circle", "rect", "line"]);
+  const out = [];
+  const stack = [];
+  for (const m of html.matchAll(/<(\/?)([a-zA-Z][a-zA-Z0-9-]*)([^>]*?)(\/?)>/g)) {
+    const [, close, tagRaw, attrs, selfClose] = m;
+    const tag = tagRaw.toLowerCase();
+    if (tag === "script" || tag === "style") continue;
+    if (close) {
+      const i = stack.map((s) => s.tag).lastIndexOf(tag);
+      if (i >= 0) stack.length = i;
+      continue;
+    }
+    const id = (attrs.match(/\bid="([^"]+)"/) || [])[1] || "";
+    const feature = (attrs.match(/\bdata-feature="([^"]+)"/) || [])[1] || "";
+    const node = { tag, id, feature, ids: id ? [id] : [] };
+    stack.forEach((s) => {
+      if (s.node.feature && id) s.node.ids.push(id);
+    });
+    if (feature) out.push(node);
+    if (!VOID.has(tag) && !selfClose) stack.push({ tag, node });
+  }
+  return out;
+}
+
+const MODE_SCRIPTS = ["js/story.js", "js/net.js", "js/game/game-link.js"];
+const MODE_IDS = [
+  "btn-continue", "btn-story", "btn-link", "btn-link-label",
+  "view-link", "link-room", "link-status", "btn-link-host", "link-code", "btn-link-join", "btn-link-back",
+  "view-link-lobby", "link-lobby-code", "link-lobby-status", "link-lobby-mate", "btn-link-start", "btn-link-lobby-back",
+  "view-brief", "brief-kicker", "brief-title", "brief-text", "brief-goal", "btn-brief-go", "btn-brief-back",
+  "rank-story", "opt-coop", "btn-pause-save",
+  "view-clear", "clear-text", "btn-next", "btn-clear-menu",
+  "view-win", "win-text", "win-name", "btn-win-save", "btn-win-menu", "win-msg",
+];
+
+/** Fluxo do Sobrevivência de ponta a ponta (menu → hangar → partida → game over → ranking → menu). */
+function survivalFlow(g) {
+  const steps = [];
+  const step = (name, fn) => {
+    try {
+      fn();
+      steps.push(name);
+    } catch (err) {
+      throw new Error(name + ": " + (err.message || String(err)));
+    }
+  };
+  step("entrar", () => g.click("btn-enter"));
+  step("sobrevivência", () => g.click("btn-survival"));
+  step("hangar", () => {
+    if (g.k("k.getState()") !== "ships") throw new Error("state " + g.k("k.getState()"));
+    g.click("btn-ship-go");
+  });
+  step("partida", () => {
+    if (g.k("k.getState()") !== "play" || g.k("k.getMode()") !== "survival") throw new Error("state/mode " + g.k("k.getState() + '/' + k.getMode()"));
+    g.frames(180);
+  });
+  step("game over", () => {
+    g.k("k.gameOver()");
+    if (g.k("k.getState()") !== "dead") throw new Error("state " + g.k("k.getState()"));
+  });
+  step("salvar ranking", () => g.click("btn-save-score"));
+  step("tentar de novo", () => {
+    g.click("btn-retry");
+    if (g.k("k.getState()") !== "play") throw new Error("state " + g.k("k.getState()"));
+    g.frames(30);
+    g.k("k.gameOver()");
+  });
+  step("menu", () => g.click("btn-over-menu"));
+  step("ranking", () => {
+    g.click("btn-ranks");
+    g.click("btn-ranks-back");
+  });
+  step("opções", () => {
+    g.click("btn-options");
+    g.click("btn-opt-back");
+  });
+  return steps;
+}
+
+// E2-T2: sem os scripts e sem os elementos dos modos, o boot e o fluxo do Sobrevivência não quebram (bind/refreshTitle/init guardados)
+try {
+  const g = bootGame({ skipScripts: MODE_SCRIPTS, dropIds: MODE_IDS });
+  const steps = survivalFlow(g);
+  const leaked = g.k("[typeof Story, typeof Net, typeof GameLink].join()");
+  if (leaked !== "undefined,undefined,undefined") fail("E2-T2: scripts dos modos vazaram no teste: " + leaked);
+  else ok("E2-T2: boot + Sobrevivência (" + steps.length + " passos) sem Story/Net/GameLink e sem os " + MODE_IDS.length + " elementos dos modos");
+} catch (err) {
+  fail("E2-T2 boot sem os modos: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
