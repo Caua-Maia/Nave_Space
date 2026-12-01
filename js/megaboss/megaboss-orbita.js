@@ -183,9 +183,21 @@ class OrbitaMega {
 
     this.salvoTimer -= dt;
     const fin = this.survivalMode && typeof SurvivalMega !== "undefined" && SurvivalMega.isFinalOpen();
-    if (this.salvoTimer <= 0 && (alive > 0 || fin)) {
+    if (this.salvoWarn > 0) {
+      this.salvoWarn -= dt;
+      if (this.salvoWarn <= 0) { this.salvoWarn = 0; this.fireCenterSalvo(bullets, player); this.salvoAngles = null; }
+    } else if (this.salvoTimer <= 0 && (alive > 0 || fin)) {
       this.salvoTimer = (fin ? 3.2 : 5.8 + Math.random() * 1.4) / pace;
-      this.fireCenterSalvo(bullets, player);
+      const tot = 17;
+      this.salvoG1 = (Math.random() * tot) | 0;
+      this.salvoSpin = this.ringSpin * 0.4;
+      this.salvoWarn = 0.7;
+      this.salvoWarnMax = 0.7;
+      this.salvoAngles = [];
+      for (let i = 0; i < tot; i++) {
+        if (i === this.salvoG1 || i === (this.salvoG1 + 2) % tot || i === (this.salvoG1 + 11) % tot) continue;
+        this.salvoAngles.push((i / tot) * TAU + this.salvoSpin);
+      }
     }
     this.spiralTimer -= dt;
     if (this.spiralTimer <= 0 && alive >= 3) {
@@ -221,13 +233,13 @@ class OrbitaMega {
 
   fireCenterSalvo(bullets, player) {
     const total = 17;
-    const g1 = (Math.random() * total) | 0;
+    const g1 = this.salvoG1 != null ? this.salvoG1 : (Math.random() * total) | 0;
     const g2 = (g1 + 2) % total;
     const g3 = (g1 + 11) % total;
     const pace = this._pace || 1;
     for (let i = 0; i < total; i++) {
       if (i === g1 || i === g2 || i === g3) continue;
-      const a = (i / total) * TAU + this.ringSpin * 0.4;
+      const a = (i / total) * TAU + (this.salvoSpin != null ? this.salvoSpin : this.ringSpin * 0.4);
       spawnPooledBullet(bullets, this.x, this.y, a, 175 * pace, false, "#ff66bb", 15);
     }
     if (player && player.hp > 0) {
@@ -351,6 +363,17 @@ class OrbitaMega {
     ctx.strokeStyle = "rgba(77, 232, 255, 0.45)";
     ctx.lineWidth = 2;
     ctx.stroke();
+    if (this.salvoWarn > 0 && this.salvoAngles && this.salvoAngles.length) {
+      const R = this.ringRadius || 200;
+      ctx.strokeStyle = "rgba(255, 179, 71, 0.75)";
+      ctx.lineWidth = 2;
+      for (const a of this.salvoAngles) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * R, Math.sin(a) * R);
+        ctx.stroke();
+      }
+    }
     ctx.restore();
 
     for (const spot of this.weakSpots) {

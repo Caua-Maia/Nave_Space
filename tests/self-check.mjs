@@ -2684,6 +2684,7 @@ try {
         orb.salvoTimer = 0;
         const oBullets = [];
         orb.updateFight(dt, W, H, { x: W / 2, y: H * 0.8, vx: 0, vy: 0, hp: 100, maxHp: 100 }, oBullets, null);
+        for (let i = 0; i < 43; i++) orb.updateFight(dt, W, H, { x: W / 2, y: H * 0.8, vx: 0, vy: 0, hp: 100, maxHp: 100 }, oBullets, null);
         return JSON.stringify({
           final: SurvivalMega.isFinalOpen(),
           prismaN: pBullets.length,
@@ -2966,6 +2967,88 @@ try {
   else ok("E4-O1: salvo central da Órbita dispara 14 radiais + 3 mirados (17 balas)");
 } catch (err) {
   fail("E4-O1 salvo 17: " + (err.message || String(err)));
+}
+
+
+// E4-O2: aviso de 0,7 s no salvo da Órbita; anel congelado; disparos nos ângulos avisados
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const r = JSON.parse(vm.runInContext(`(() => {
+    const W = 1280, H = 720, dt = 1 / 60;
+    const orb = SurvivalMega.createInstance("orbita", W / 2, H * 0.48, 0, W, H, 12);
+    if (typeof orb.onFightStart === "function") orb.onFightStart();
+    const player = { x: W / 2, y: H * 0.8, vx: 0, vy: 0, hp: 100, maxHp: 100 };
+    const bullets = [];
+    orb.salvoTimer = 0;
+    orb.updateFight(dt, W, H, player, bullets, null);
+    const afterStart = {
+      n: bullets.length,
+      warn: +(orb.salvoWarn || 0).toFixed(4),
+      g1: orb.salvoG1,
+      spin: orb.salvoSpin,
+      angles: (orb.salvoAngles || []).slice(),
+      ringSpin: orb.ringSpin,
+    };
+    const mid = [];
+    for (let i = 0; i < 30; i++) orb.updateFight(dt, W, H, player, mid, null);
+    const afterMid = {
+      n: mid.length,
+      warn: +(orb.salvoWarn || 0).toFixed(4),
+      g1: orb.salvoG1,
+      spin: orb.salvoSpin,
+      angles: (orb.salvoAngles || []).slice(),
+      ringSpin: orb.ringSpin,
+    };
+    const rec = { lines: [] };
+    const fake = {
+      save() {}, restore() {}, translate() {}, beginPath() {}, fill() {}, stroke() {},
+      moveTo() {}, closePath() {}, arc() {},
+      lineTo(x, y) { rec.lines.push({ x, y }); },
+      fillStyle: "", strokeStyle: "", shadowColor: "", shadowBlur: 0, lineWidth: 0,
+    };
+    orb.draw(fake, W, H);
+    const drawn = rec.lines.length;
+    const fired = [];
+    for (let i = 0; i < 30; i++) orb.updateFight(dt, W, H, player, fired, null);
+    const radial = fired.filter((b) => b.color === "#ff66bb");
+    const angs = afterStart.angles;
+    const close = (a, b) => {
+      let d = Math.abs(a - b) % (Math.PI * 2);
+      if (d > Math.PI) d = Math.PI * 2 - d;
+      return d < 1e-6;
+    };
+    const match = angs.length > 0 && radial.length === angs.length && radial.every((b, i) => close(Math.atan2(b.vy, b.vx), angs[i]));
+    return JSON.stringify({
+      afterStart, afterMid, drawn,
+      firedN: fired.length,
+      radialN: radial.length,
+      warnAfter: orb.salvoWarn || 0,
+      anglesAfter: orb.salvoAngles,
+      match,
+      bulletAngles: radial.map((b) => +Math.atan2(b.vy, b.vx).toFixed(5)),
+    });
+  })()`, ctx));
+  if (r.afterStart.n !== 0) problems.push("o salvo não deveria disparar no início do aviso (veio " + r.afterStart.n + " balas)");
+  if (Math.abs(r.afterStart.warn - 0.7) > 0.02) problems.push("aviso deveria começar em 0,7 s (veio " + r.afterStart.warn + ")");
+  if (!r.afterStart.angles || r.afterStart.angles.length !== 14) problems.push("salvoAngles deveria ter 14 raios no aviso (veio " + (r.afterStart.angles && r.afterStart.angles.length) + ")");
+  if (r.afterMid.n !== 0) problems.push("ainda não deveria disparar no meio do aviso (veio " + r.afterMid.n + ")");
+  if (!(r.afterMid.warn > 0 && r.afterMid.warn < 0.7)) problems.push("aviso deveria continuar positivo no meio (veio " + r.afterMid.warn + ")");
+  if (r.afterMid.g1 !== r.afterStart.g1 || r.afterMid.spin !== r.afterStart.spin)
+    problems.push("buracos e giro do anel deveriam ficar congelados durante o aviso");
+  if (JSON.stringify(r.afterMid.angles) !== JSON.stringify(r.afterStart.angles))
+    problems.push("salvoAngles mudou durante o aviso");
+  if (!(r.afterMid.ringSpin > r.afterStart.ringSpin))
+    problems.push("o giro da arena pode continuar, mas ringSpin não avançou no teste");
+  if (!(r.drawn >= 14)) problems.push("durante o aviso o draw deveria traçar os raios de salvoAngles (linhas=" + r.drawn + ")");
+  if (r.firedN !== 17) problems.push("após 0,7 s deveria disparar 17 balas (veio " + r.firedN + ")");
+  if (r.radialN !== 14) problems.push("deveriam sair 14 radiais (veio " + r.radialN + ")");
+  if (!r.match) problems.push("as radiais deveriam sair nos ângulos avisados (balas=" + JSON.stringify(r.bulletAngles) + ", avisos=" + JSON.stringify(r.afterStart.angles) + ")");
+  if (r.warnAfter > 0 || r.anglesAfter) problems.push("depois do disparo o aviso e os ângulos deveriam zerar");
+  if (problems.length) problems.forEach((m) => fail("E4-O2 aviso do salvo: " + m));
+  else ok("E4-O2: aviso de 0,7 s, anel congelado, raios desenhados e disparos nos ângulos avisados");
+} catch (err) {
+  fail("E4-O2 aviso do salvo: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
