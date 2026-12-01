@@ -2683,7 +2683,7 @@ try {
         for (const s of orb.weakSpots) { s.alive = false; s.hp = 0; }
         orb.salvoTimer = 0;
         const oBullets = [];
-        orb.updateFight(dt, W, H, { x: W / 2, y: H * 0.8, vx: 0, vy: 0 }, oBullets, null);
+        orb.updateFight(dt, W, H, { x: W / 2, y: H * 0.8, vx: 0, vy: 0, hp: 100, maxHp: 100 }, oBullets, null);
         return JSON.stringify({
           final: SurvivalMega.isFinalOpen(),
           prismaN: pBullets.length,
@@ -2696,7 +2696,7 @@ try {
   );
   if (!r.final) problems.push("isFinalOpen deveria ser verdadeiro no teste");
   if (r.prismaN !== 15) problems.push("Prisma na fase final deveria disparar 12+3=15 balas (veio " + r.prismaN + ")");
-  if (r.orbN !== 21) problems.push("Órbita na fase final deveria disparar o salvo central (21 balas; veio " + r.orbN + ")");
+  if (r.orbN !== 17) problems.push("Órbita na fase final deveria disparar o salvo central (17 balas; veio " + r.orbN + ")");
   if (problems.length) problems.forEach((m) => fail("E4-B7 fase final: " + m));
   else ok("E4-B7: fase final do Prisma dispara anel 12+3 e a da Órbita mantém o salvo central sem nós");
 } catch (err) {
@@ -2942,6 +2942,30 @@ try {
   else ok("E4-M1: vitais do Titã com pad +16; Prisma e Órbita permanecem em +5");
 } catch (err) {
   fail("E4-M1 pad do Titã: " + (err.message || String(err)));
+}
+
+
+// E4-O1: salvo central da Órbita tem 17 posições (14 radiais + 3 mirados)
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const r = JSON.parse(vm.runInContext(`(() => {
+    const W = 1280, H = 720;
+    const orb = SurvivalMega.createInstance("orbita", W / 2, H * 0.48, 0, W, H, 36);
+    const player = { x: W / 2, y: H * 0.8, vx: 0, vy: 0, hp: 100, maxHp: 100 };
+    const bullets = [];
+    orb.fireCenterSalvo(bullets, player);
+    const radial = bullets.filter((b) => b.color === "#ff66bb");
+    const aimed = bullets.filter((b) => b.color === "#ffb347");
+    return JSON.stringify({ n: bullets.length, radial: radial.length, aimed: aimed.length });
+  })()`, ctx));
+  if (r.radial !== 14) problems.push("deveria disparar 14 balas radiais (veio " + r.radial + ")");
+  if (r.aimed !== 3) problems.push("deveria disparar 3 balas miradas (veio " + r.aimed + ")");
+  if (r.n !== 17) problems.push("salvo deveria ter 17 balas no total (veio " + r.n + ")");
+  if (problems.length) problems.forEach((m) => fail("E4-O1 salvo 17: " + m));
+  else ok("E4-O1: salvo central da Órbita dispara 14 radiais + 3 mirados (17 balas)");
+} catch (err) {
+  fail("E4-O1 salvo 17: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)

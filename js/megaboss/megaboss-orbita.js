@@ -220,7 +220,7 @@ class OrbitaMega {
   }
 
   fireCenterSalvo(bullets, player) {
-    const total = 24;
+    const total = 17;
     const g1 = (Math.random() * total) | 0;
     const g2 = (g1 + 2) % total;
     const g3 = (g1 + 11) % total;
