@@ -11,6 +11,36 @@ const Auth = (() => {
   let anonKey = "";
   let cached = null;
   let inflight = null;
+  let networkTimeoutMs = 10000;
+
+  function setNetworkTimeout(ms) {
+    const n = Number(ms);
+    networkTimeoutMs = Number.isFinite(n) && n > 0 ? n : 10000;
+  }
+
+  function fetchWithTimeout(url, init) {
+    const abort = (rej) => rej(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+    if (typeof AbortController === "undefined") {
+      return Promise.race([
+        fetch(url, init),
+        new Promise((_, rej) => setTimeout(() => abort(rej), networkTimeoutMs)),
+      ]);
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      try {
+        ctrl.abort();
+      } catch (err) {}
+    }, networkTimeoutMs);
+    const aborted = new Promise((_, rej) => {
+      const go = () => abort(rej);
+      if (ctrl.signal.aborted) go();
+      else ctrl.signal.addEventListener("abort", go, { once: true });
+    });
+    return Promise.race([fetch(url, Object.assign({}, init, { signal: ctrl.signal })), aborted]).finally(() =>
+      clearTimeout(timer)
+    );
+  }
 
   function configure(url, key) {
     base = String(url || "").replace(/\/+$/, "");
@@ -120,7 +150,7 @@ const Auth = (() => {
   }
 
   function post(path, body) {
-    return fetch(base + path, {
+    return fetchWithTimeout(base + path, {
       method: "POST",
       headers: { apikey: anonKey, "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -230,5 +260,5 @@ const Auth = (() => {
       .catch(() => "");
   }
 
-  return { KEY, BACKOFF_KEY, configure, ensureSession, authHeaders, uid, legacyPilotId, tagOf, forget };
+  return { KEY, BACKOFF_KEY, configure, ensureSession, authHeaders, uid, legacyPilotId, tagOf, forget, setNetworkTimeout };
 })();

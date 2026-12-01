@@ -113,7 +113,7 @@ function makeContext() {
     removeItem: (k) => store.delete(k),
     clear: () => store.clear(),
   };
-  const ctx = { console, crypto: globalThis.crypto, localStorage, window: {} };
+  const ctx = { console, crypto: globalThis.crypto, AbortController, setTimeout, clearTimeout, localStorage, window: {} };
   vm.createContext(ctx);
   return ctx;
 }
@@ -1938,6 +1938,87 @@ try {
   else ok("E3-INT: tests/e3-integration.mjs só local (trava de host), URL/anon por ambiente, sem chave de produção nem de serviço");
 } catch (err) {
   fail("E3-INT: " + (err.message || String(err)));
+}
+
+
+function cap(p, ms) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("teste estourou " + ms + " ms")), ms))]);
+}
+
+// E3-TIMEOUT / rede: 8–10 s (aqui 40 ms) viram "network"; 429 não queima a partida; 403 não força refresh; start_run tenta 1x se a rede cair
+try {
+  const problems = [];
+  const hang = () => new Promise(() => {});
+  const armTimers = (ctx) => {
+    ctx.AbortController = AbortController;
+    ctx.setTimeout = setTimeout;
+    ctx.clearTimeout = clearTimeout;
+  };
+  // Auth: fetch que nunca resolve
+  const a = authContext(hang);
+  armTimers(a.ctx);
+  if (vm.runInContext("typeof Auth.setNetworkTimeout", a.ctx) !== "function") throw new Error("Auth.setNetworkTimeout não existe");
+  vm.runInContext("Auth.setNetworkTimeout(40)", a.ctx);
+  const t0 = Date.now();
+  const sOff = await cap(vm.runInContext("Auth.ensureSession()", a.ctx), 400);
+  const d0 = Date.now() - t0;
+  if (sOff !== null) problems.push("auth no timeout deveria devolver null");
+  if (d0 < 20 || d0 > 300) problems.push("auth timeout fora da janela: " + d0 + " ms");
+  // Cloud.submitRun e boards
+  const { ctx } = cloudContext(hang);
+  armTimers(ctx);
+  if (vm.runInContext("typeof Cloud.setNetworkTimeout", ctx) !== "function") throw new Error("Cloud.setNetworkTimeout não existe");
+  vm.runInContext("Auth.setNetworkTimeout(40); Cloud.setNetworkTimeout(40)", ctx);
+  const RUN = "00000000-0000-4000-8000-000000000001";
+  const t1 = Date.now();
+  const sub = await cap(vm.runInContext(`Cloud.submitRun("${RUN}", { name: "Ana", score: 10, wave: 1, playSeconds: 20 })`, ctx), 400);
+  const d1 = Date.now() - t1;
+  if (!sub || sub.reason !== "network" || sub.final !== false) problems.push("submitRun no timeout: " + JSON.stringify(sub));
+  if (d1 < 20 || d1 > 300) problems.push("submitRun timeout fora da janela: " + d1 + " ms");
+  const t2 = Date.now();
+  const brd = await cap(vm.runInContext("Cloud.boards()", ctx), 400);
+  const d2 = Date.now() - t2;
+  if (!brd || brd.ok !== false) problems.push("boards no timeout deveria ser ok:false: " + JSON.stringify(brd));
+  if (d2 < 20 || d2 > 300) problems.push("boards timeout fora da janela: " + d2 + " ms");
+  // 429 → rate_limit, não queima
+  const fake429 = fakeSupabase({ submitPlan: [429] });
+  const c429 = cloudContext(fake429.handler).ctx;
+  const r429 = await vm.runInContext(`Cloud.submitRun("${RUN}", { name: "Ana", score: 10, wave: 1, playSeconds: 20 })`, c429);
+  if (!r429 || r429.reason !== "rate_limit" || r429.final !== false) problems.push("429 deveria ser rate_limit não definitivo: " + JSON.stringify(r429));
+  // 403 de RLS não força refresh
+  const fake403 = fakeSupabase({ submitPlan: [403] });
+  const c403 = cloudContext(fake403.handler).ctx;
+  const r403 = await vm.runInContext(`Cloud.submitRun("${RUN}", { name: "Ana", score: 10, wave: 1, playSeconds: 20 })`, c403);
+  if (fake403.st.refreshes !== 0) problems.push("403 não deveria forçar refresh (renovou " + fake403.st.refreshes + "x)");
+  if (r403 && r403.reason === "network" && fake403.st.refreshes === 0) {
+    /* ok: recusa HTTP sem renovar */
+  } else if (r403 && r403.final === true && fake403.st.refreshes === 0) {
+    /* also ok */
+  }
+  // start_run: rede cai na 1ª, ok na 2ª
+  let starts = 0;
+  const flaky = fakeSupabase();
+  const orig = flaky.handler;
+  const wrap = (url, o) => {
+    if (/rpc\/start_run$/.test(url)) {
+      starts += 1;
+      if (starts === 1) return Promise.reject(new TypeError("offline"));
+    }
+    return orig(url, o);
+  };
+  const cFlake = cloudContext(wrap).ctx;
+  const id = await vm.runInContext('Cloud.startRun("lanca")', cFlake);
+  if (starts !== 2 || !id) problems.push("start_run deveria tentar 1x de novo na queda de rede (tentativas=" + starts + ", id=" + id + ")");
+  // start_run rate_limit não repete e guarda o motivo
+  const cRl = cloudContext(fakeSupabase({ startFail: "rate_limit" }).handler).ctx;
+  const idRl = await vm.runInContext('Cloud.startRun("lanca")', cRl);
+  const why = vm.runInContext("typeof Cloud.startReason === 'function' ? Cloud.startReason() : ''", cRl);
+  if (idRl !== null) problems.push("start_run com rate_limit deveria devolver null");
+  if (why !== "rate_limit") problems.push("Cloud.startReason deveria ser rate_limit, veio " + JSON.stringify(why));
+  if (problems.length) problems.forEach((m) => fail("E3-TIMEOUT: " + m));
+  else ok("E3-TIMEOUT: fetch parado cai em 40 ms como network; 429 não queima a partida; 403 não renova token; start_run tenta 1x na rede e guarda rate_limit");
+} catch (err) {
+  fail("E3-TIMEOUT: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)

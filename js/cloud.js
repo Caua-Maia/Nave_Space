@@ -21,7 +21,42 @@ const Cloud = (() => {
   let coopOnline = null;
   let coopProbeInterval = 0;
   let coopListener = null;
+  let lastStartReason = "";
+  let networkTimeoutMs = 10000;
   const runExpiry = {};
+
+  function setNetworkTimeout(ms) {
+    const n = Number(ms);
+    networkTimeoutMs = Number.isFinite(n) && n > 0 ? n : 10000;
+  }
+
+  function fetchWithTimeout(url, init) {
+    const abort = (rej) => rej(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+    if (typeof AbortController === "undefined") {
+      return Promise.race([
+        fetch(url, init),
+        new Promise((_, rej) => setTimeout(() => abort(rej), networkTimeoutMs)),
+      ]);
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      try {
+        ctrl.abort();
+      } catch (err) {}
+    }, networkTimeoutMs);
+    const aborted = new Promise((_, rej) => {
+      const go = () => abort(rej);
+      if (ctrl.signal.aborted) go();
+      else ctrl.signal.addEventListener("abort", go, { once: true });
+    });
+    return Promise.race([fetch(url, Object.assign({}, init, { signal: ctrl.signal })), aborted]).finally(() =>
+      clearTimeout(timer)
+    );
+  }
+
+  function startReason() {
+    return lastStartReason;
+  }
 
   if (typeof Auth !== "undefined") Auth.configure(URL, KEY);
 
@@ -50,22 +85,23 @@ const Cloud = (() => {
   }
 
   /**
-   * Chamada autenticada (Bearer do usuário). Com 401/403 renova o token 1x e repete.
+   * Chamada autenticada (Bearer do usuário). Com 401 (token vencido) renova 1x e repete.
+   * 403 (RLS etc.) não força renovação. Timeout e rede caem como "network".
    * Resolve { kind: "ok", res } | { kind: "auth", status } | { kind: "http", status } | { kind: "network" }.
    */
   function authedFetch(path, init) {
     if (!configured()) return Promise.resolve({ kind: "network" });
     const send = (s) =>
-      fetch(URL + path, Object.assign({}, init, { headers: Auth.authHeaders(s, init && init.headers) }));
+      fetchWithTimeout(URL + path, Object.assign({}, init, { headers: Auth.authHeaders(s, init && init.headers) }));
     return Auth.ensureSession()
       .then((s) => {
         if (!s) return { kind: "network" };
         return send(s).then((res) => {
-          if (res.status !== 401 && res.status !== 403) return { kind: res.ok ? "ok" : "http", res, status: res.status };
+          if (res.status !== 401) return { kind: res.ok ? "ok" : "http", res, status: res.status };
           return Auth.ensureSession({ forceRefresh: true }).then((s2) => {
             if (!s2) return { kind: "auth", status: res.status };
             return send(s2).then((res2) => {
-              if (res2.status === 401 || res2.status === 403) return { kind: "auth", status: res2.status };
+              if (res2.status === 401) return { kind: "auth", status: res2.status };
               return { kind: res2.ok ? "ok" : "http", res: res2, status: res2.status };
             });
           });
@@ -160,17 +196,33 @@ const Cloud = (() => {
   }
 
   /** Abre uma partida de Sobrevivência no servidor. Resolve o run_id ou null (a partida roda igual, só não vale ranking). */
+  function takeStart(r) {
+    const body = r && r.kind === "json" ? r.body : null;
+    if (body && body.ok === true && isRunId(body.run_id)) {
+      lastStartReason = "";
+      const until = Date.parse(body.expires_at);
+      runExpiry[body.run_id] = Number.isFinite(until) ? until : Date.now() + RUN_TTL_MS;
+      return body.run_id;
+    }
+    lastStartReason = (body && body.reason) || "network";
+    return null;
+  }
+
   function startRun(ship) {
-    if (!configured()) return Promise.resolve(null);
-    return rpc("start_run", { p_ship: shipId(ship), p_client: CLIENT })
-      .then((r) => {
-        const body = r.kind === "json" ? r.body : null;
-        if (!body || body.ok !== true || !isRunId(body.run_id)) return null;
-        const until = Date.parse(body.expires_at);
-        runExpiry[body.run_id] = Number.isFinite(until) ? until : Date.now() + RUN_TTL_MS;
-        return body.run_id;
-      })
-      .catch(() => null);
+    lastStartReason = "";
+    if (!configured()) {
+      lastStartReason = "network";
+      return Promise.resolve(null);
+    }
+    const args = { p_ship: shipId(ship), p_client: CLIENT };
+    const once = () => rpc("start_run", args).then(takeStart, () => {
+      lastStartReason = "network";
+      return null;
+    });
+    return once().then((id) => {
+      if (id || lastStartReason !== "network") return id;
+      return once();
+    });
   }
 
   function readPending() {
@@ -207,6 +259,7 @@ const Cloud = (() => {
         const reason = String(body.reason || "rejected");
         return { ok: false, reason, final: FINAL_REASONS.indexOf(reason) >= 0 };
       }
+      if (r.kind === "http" && r.status === 429) return { ok: false, reason: "rate_limit", final: false };
       if (r.kind === "http" && r.status >= 400 && r.status < 500) return { ok: false, reason: "rejected", final: true };
       return { ok: false, reason: "network", final: false, retry: r.kind !== "auth" };
     });
@@ -268,7 +321,7 @@ const Cloud = (() => {
 
   /** Top 10 global (o servidor já deduplica por piloto). */
   function board() {
-    return fetch(URL + "/rest/v1/rpc/get_leaderboard", {
+    return fetchWithTimeout(URL + "/rest/v1/rpc/get_leaderboard", {
       method: "POST",
       headers: anonHeaders(),
       body: JSON.stringify({ p_limit: 10 }),
@@ -291,7 +344,7 @@ const Cloud = (() => {
       coopOnline = false;
       return Promise.resolve(false);
     }
-    return fetch(URL + "/rest/v1/rpc/get_leaderboard?p_limit=1", {
+    return fetchWithTimeout(URL + "/rest/v1/rpc/get_leaderboard?p_limit=1", {
       method: "GET",
       headers: anonHeaders(),
     })
@@ -383,8 +436,10 @@ const Cloud = (() => {
     sync,
     pull,
     startRun,
+    startReason,
     submitRun,
     flushPending,
+    setNetworkTimeout,
     boards,
     url: () => URL,
     key: () => KEY,
