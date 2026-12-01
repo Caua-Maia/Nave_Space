@@ -97,7 +97,12 @@ const Auth = (() => {
   function readBackoff() {
     try {
       const b = JSON.parse(localStorage.getItem(BACKOFF_KEY) || "null");
-      if (b && typeof b.until === "number") return { until: b.until, step: Math.max(0, b.step | 0) };
+      if (b && typeof b.until === "number" && Number.isFinite(b.until)) {
+        const step = Math.max(0, b.step | 0);
+        // Espera > 15 min (relógio que voltou ou valor adulterado) conta como vencida.
+        if (b.until - Date.now() > 900000) return { until: 0, step };
+        return { until: b.until, step };
+      }
     } catch (err) {}
     return { until: 0, step: 0 };
   }

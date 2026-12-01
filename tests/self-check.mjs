@@ -2299,6 +2299,36 @@ try {
   fail("E3-BR4/S2 espera rate_limit: " + (err.message || String(err)));
 }
 
+// E3-BR2: espera de signup maior que 15 min, ou marcada num futuro absurdo, conta como vencida (relógio que voltou)
+try {
+  const problems = [];
+  const signupOk = (url) =>
+    url.endsWith("/auth/v1/signup")
+      ? jsonRes(200, { access_token: "AT1", refresh_token: "RT1", expires_in: 3600, user: { id: UID_A, is_anonymous: true } })
+      : jsonRes(500, null);
+  let a = authContext(signupOk);
+  vm.runInContext('localStorage.setItem("nave-auth-backoff-v1", JSON.stringify({ until: Date.now() + 840000, step: 2 }))', a.ctx);
+  const still = await vm.runInContext("Auth.ensureSession()", a.ctx);
+  if (still !== null) problems.push("espera de 14 min deveria continuar bloqueando");
+  if (a.log.calls.length) problems.push("espera de 14 min não deveria chamar signup");
+  const futures = [
+    ["16min", "Date.now() + 960000"],
+    ["24h", "Date.now() + 86400000"],
+    ["2100", "Date.parse('2100-01-01T00:00:00Z')"],
+  ];
+  for (const [label, expr] of futures) {
+    a = authContext(signupOk);
+    vm.runInContext('localStorage.setItem("nave-auth-backoff-v1", JSON.stringify({ until: ' + expr + ', step: 2 }))', a.ctx);
+    const s = await vm.runInContext("Auth.ensureSession()", a.ctx);
+    if (!s || s.access_token !== "AT1") problems.push(label + ": espera absurda deveria ser tratada como vencida");
+    if (a.log.calls.length !== 1) problems.push(label + ": esperado 1 signup, veio " + a.log.calls.length);
+  }
+  if (problems.length) problems.forEach((m) => fail("E3-BR2 teto da espera: " + m));
+  else ok("E3-BR2: espera de signup > 15 min ou num futuro absurdo é tratada como vencida; 14 min ainda bloqueia");
+} catch (err) {
+  fail("E3-BR2 teto da espera: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
