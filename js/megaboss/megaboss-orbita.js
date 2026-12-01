@@ -1,6 +1,10 @@
 /**
  * Mega boss ÓRBITA — anel octogonal fixo; zona interna radioativa; nós nos vértices.
  */
+let ORB_DMG_SCALE = 1;
+function orbBullet(list, x, y, angle, speed, fromPlayer, color, dmg) {
+  return spawnPooledBullet(list, x, y, angle, speed, fromPlayer, color, dmg * ORB_DMG_SCALE);
+}
 class OrbitaMega {
   constructor(x, y, opts) {
     opts = opts || {};
@@ -167,6 +171,7 @@ class OrbitaMega {
 
   updateFight(dt, w, h, player, bullets) {
     if (!this.alive) return;
+    ORB_DMG_SCALE = player && player.maxHp ? Math.pow(player.maxHp / 100, 0.5) : 1;
     if (this.ringRadius <= 0) this.initArena(w, h);
     if (this.startRadius > 0) this.ringRadius = this.startRadius;
     this.t += dt;
@@ -240,13 +245,13 @@ class OrbitaMega {
     for (let i = 0; i < total; i++) {
       if (i === g1 || i === g2 || i === g3) continue;
       const a = (i / total) * TAU + (this.salvoSpin != null ? this.salvoSpin : this.ringSpin * 0.4);
-      spawnPooledBullet(bullets, this.x, this.y, a, 175 * pace, false, "#ff66bb", 15);
+      orbBullet(bullets, this.x, this.y, a, 175 * pace, false, "#ff66bb", 15);
     }
     if (player && player.hp > 0) {
       const spd = 212 * pace;
       const aim = bossLeadAngle(this.x, this.y, player, spd, 1.1);
       for (let k = -1; k <= 1; k++) {
-        spawnPooledBullet(bullets, this.x, this.y, aim + k * 0.14, spd, false, "#ffb347", 14);
+        orbBullet(bullets, this.x, this.y, aim + k * 0.14, spd, false, "#ffb347", 14);
       }
     }
     AudioFx.bossShootRing();
@@ -260,8 +265,8 @@ class OrbitaMega {
       const spd = 218 * (this._pace || 1);
       const toP = bossLeadAngle(pos.x, pos.y, player, spd, 1.05);
       const along = spot.baseAngle + this.ringSpin * 0.35;
-      spawnPooledBullet(bullets, pos.x, pos.y, toP, spd, false, "#ff4d9a", 14);
-      spawnPooledBullet(bullets, pos.x, pos.y, along + Math.PI / 2, 165, false, "#ffb347", 12);
+      orbBullet(bullets, pos.x, pos.y, toP, spd, false, "#ff4d9a", 14);
+      orbBullet(bullets, pos.x, pos.y, along + Math.PI / 2, 165, false, "#ffb347", 12);
       if (++fired >= 4) break;
     }
     AudioFx.bossShootRing();
@@ -277,7 +282,7 @@ class OrbitaMega {
     const aim = bossLeadAngle(pos.x, pos.y, player, speed, isFollowUp ? 0.95 : 1.1);
     for (let i = 0; i < n; i++) {
       const a = aim + (i - (n - 1) / 2) * spread;
-      spawnPooledBullet(bullets, pos.x, pos.y, a, speed, false, isFollowUp ? "#ffb347" : "#ff4d9a", isFollowUp ? 15 : 14);
+      orbBullet(bullets, pos.x, pos.y, a, speed, false, isFollowUp ? "#ffb347" : "#ff4d9a", isFollowUp ? 15 : 14);
     }
     if (!isFollowUp) AudioFx.bossShootRing();
   }

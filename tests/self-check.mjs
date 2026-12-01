@@ -3072,6 +3072,41 @@ try {
   fail("E4-O3 teto do pace: " + (err.message || String(err)));
 }
 
+
+// E4-O4: dano das balas da Órbita × (HP máx da nave / 100)^0,5
+try {
+  const problems = [];
+  const ctx = freshGameContext();
+  const r = JSON.parse(vm.runInContext(`(() => {
+    const W = 1280, H = 720, dt = 1 / 60;
+    const scaleOf = (maxHp) => {
+      const orb = SurvivalMega.createInstance("orbita", W / 2, H * 0.48, 0, W, H, 12);
+      if (typeof orb.onFightStart === "function") orb.onFightStart();
+      const bullets = [];
+      orb.updateFight(0, W, H, { x: W / 2, y: H * 0.8, vx: 0, vy: 0, hp: maxHp, maxHp }, bullets, null);
+      bullets.length = 0;
+      orb.fireCenterSalvo(bullets, { x: W / 2, y: H * 0.8, vx: 0, vy: 0, hp: maxHp, maxHp });
+      const radial = bullets.find((b) => b.color === "#ff66bb");
+      const aimed = bullets.find((b) => b.color === "#ffb347");
+      return { n: bullets.length, radial: radial && radial.dmg, aimed: aimed && aimed.dmg };
+    };
+    return JSON.stringify({ lanca: scaleOf(100), dardo: scaleOf(60), bastiao: scaleOf(300) });
+  })()`, ctx));
+  const near = (got, want) => Math.abs(got - want) < 1e-6;
+  if (!near(r.lanca.radial, 15) || !near(r.lanca.aimed, 14))
+    problems.push("Lança (×1) deveria manter 15 / 14 (veio " + JSON.stringify(r.lanca) + ")");
+  const dRad = 15 * Math.pow(0.6, 0.5), dAim = 14 * Math.pow(0.6, 0.5);
+  const bRad = 15 * Math.pow(3, 0.5), bAim = 14 * Math.pow(3, 0.5);
+  if (!near(r.dardo.radial, dRad) || !near(r.dardo.aimed, dAim))
+    problems.push("Dardo deveria usar ×(0,60)^0,5 (veio " + JSON.stringify(r.dardo) + ", esperado " + dRad + " / " + dAim + ")");
+  if (!near(r.bastiao.radial, bRad) || !near(r.bastiao.aimed, bAim))
+    problems.push("Bastião deveria usar ×(3)^0,5 (veio " + JSON.stringify(r.bastiao) + ", esperado " + bRad + " / " + bAim + ")");
+  if (problems.length) problems.forEach((m) => fail("E4-O4 escala de dano: " + m));
+  else ok("E4-O4: dano das balas da Órbita × (HP máx/100)^0,5 (Lança 15, Dardo e Bastião escalados)");
+} catch (err) {
+  fail("E4-O4 escala de dano: " + (err.message || String(err)));
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
