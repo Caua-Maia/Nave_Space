@@ -923,7 +923,7 @@ try {
  * Elementos guardam listeners: click(id) dispara o "click" registrado no bind().
  * Rede bloqueada: fetch nunca resolve (só registra a URL) e WebSocket conta e lança.
  */
-function bootGame({ skipScripts = [], dropIds = [] } = {}) {
+function bootGame({ skipScripts = [], dropIds = [], storage = {} } = {}) {
   const log = { ws: 0, intervals: [], fetches: [], alerts: [], pruned: [] };
   const drop = new Set(dropIds);
   const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((x) => x[1]));
@@ -1002,7 +1002,7 @@ function bootGame({ skipScripts = [], dropIds = [] } = {}) {
     hidden: false,
     fullscreenElement: null,
   };
-  const ls = new Map();
+  const ls = new Map(Object.entries(storage));
   const ctx = {
     console,
     crypto: globalThis.crypto,
@@ -1168,7 +1168,7 @@ try {
 }
 
 /** Cloud num vm com rede falsa: conta WebSocket e intervals, registra URLs de fetch (que nunca resolvem). */
-function cloudContext() {
+function cloudContext(fetchImpl) {
   const ctx = featuresContext();
   const log = { ws: 0, intervals: [], fetches: [] };
   ctx.WebSocket = function () {
@@ -1182,9 +1182,9 @@ function cloudContext() {
   ctx.clearInterval = () => {};
   ctx.setTimeout = () => 0;
   ctx.clearTimeout = () => {};
-  ctx.fetch = (url) => {
+  ctx.fetch = (url, opts) => {
     log.fetches.push(String(url));
-    return new Promise(() => {});
+    return fetchImpl ? fetchImpl(String(url), opts) : new Promise(() => {});
   };
   for (const f of ["js/save.js", "js/integrity.js", "js/cloud.js"]) vm.runInContext(readText(f), ctx, { filename: f });
   return { ctx, log };
@@ -1230,6 +1230,60 @@ try {
   else ok("E2-T4: boot + Sobrevivência (" + steps.length + " passos) sem WebSocket; botão, salas e opção do coop fora do DOM");
 } catch (err) {
   fail("E2-T4 online: " + (err.message || String(err)));
+}
+
+/** Save v3 de um jogador que tinha uma partida da História salva (fase 3) e progresso de campanha. */
+function storySaveFixture() {
+  return {
+    pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde",
+    name: "Piloto Antigo",
+    shipId: "lanca",
+    story: { nextStage: 3, campaignScore: 12345, cleared: 2 },
+    survivalBoard: [],
+    storyBoard: [{ pilotId: "a1b2c3d4-e5f6-4789-a012-3456789abcde", name: "Piloto Antigo", score: 12345, extra: "fase 2", shipId: "lanca", date: 1 }],
+    session: { v: 2, mode: "story", stageId: 3, score: 12345, elapsed: 61 },
+    options: { introSeen: true, showCoop: true },
+  };
+}
+
+// E2-T5: História desligada: sem caminho no menu/pausa/ranking, ranking só pede survival e o título não fala da história
+try {
+  const problems = [];
+  const { ctx, log } = cloudContext((url) =>
+    Promise.resolve({ ok: true, json: () => Promise.resolve([{ pilot_id: "p1", name: "A", score: 10, extra: "onda 2", ship_id: "lanca" }]) })
+  );
+  const boardsP = vm.runInContext("Cloud.boards()", ctx);
+  if (vm.runInContext('Features.on("story")', ctx) !== false) problems.push("flag story continua ligada");
+  const g = bootGame({ storage: { "space-survivor-save-v3": JSON.stringify(storySaveFixture()) } });
+  const title = String(g.ctx.document.getElementById("story-save").textContent);
+  if (/hist[óo]ria|campanha|CONTINUAR/i.test(title)) problems.push("título ainda fala da história: " + title);
+  const need = ["btn-continue", "btn-story", "view-brief", "rank-story", "btn-pause-save", "view-clear", "view-win"];
+  const tagged = new Set(featureElements(indexHtml).filter((n) => n.feature === "story").flatMap((n) => n.ids));
+  const untagged = need.filter((id) => !tagged.has(id));
+  if (untagged.length) problems.push("sem data-feature=\"story\": " + untagged.join(", "));
+  const still = need.filter((id) => g.has(id));
+  if (still.length) problems.push("continuam no DOM após o boot: " + still.join(", "));
+  const steps = survivalFlow(g);
+  if (g.log.fetches.some((u) => /mode=eq\.story/.test(u))) problems.push("ranking do jogo ainda pede mode=eq.story");
+  const visibleTitleText = indexHtml.match(/<div class="panel hidden" data-view="title"[\s\S]*?<label class="name-row">/)[0];
+  if (/hist[óo]ria|dois pilotos/i.test(visibleTitleText.replace(/<[^>]*data-feature="[^"]+"[^>]*>[\s\S]*?<\/(button|span|p)>/g, "")))
+    problems.push("subtítulo do menu ainda cita História/dois pilotos");
+  const devLab = indexHtml.match(/data-view="dev"[\s\S]*?<\/div>\s*<\/div>/);
+  if (devLab && /da hist[óo]ria/i.test(devLab[0])) problems.push("Área DEV ainda rotula os bosses como da história");
+  boardsP
+    .then((b) => {
+      const p2 = [];
+      if (log.fetches.some((u) => /mode=eq\.story/.test(u))) p2.push("Cloud.boards pediu mode=eq.story");
+      if (!b || b.ok !== true || !Array.isArray(b.story) || b.story.length || b.survival.length !== 1) p2.push("Cloud.boards devolveu " + JSON.stringify(b));
+      const all = problems.concat(p2);
+      if (all.length) all.forEach((m) => fail("E2-T5 história: " + m));
+      else ok("E2-T5: História desligada → fora do menu/pausa/ranking, boards só survival, fluxo (" + steps.length + " passos) ok com save antigo da história");
+    })
+    .catch((err) => fail("E2-T5 história: " + (err.message || String(err))));
+  await boardsP.catch(() => {});
+  await new Promise((r) => setImmediate(r));
+} catch (err) {
+  fail("E2-T5 história: " + (err.message || String(err)));
 }
 
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)

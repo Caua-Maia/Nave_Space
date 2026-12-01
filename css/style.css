@@ -757,6 +757,11 @@ body[data-platform="desktop"] #btn-ranks-back:active {
   margin: 10px 0 22px;
 }
 
+/* Com a coluna da História desligada (data-feature), o Sobrevivência ocupa a largura toda. */
+.ranks-grid > :only-child {
+  grid-column: 1 / -1;
+}
+
 .ranks-grid ol {
   margin-top: 8px;
   padding-left: 22px;

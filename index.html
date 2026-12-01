@@ -30,7 +30,7 @@
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icons/icon-192.png" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="css/style.css?v=49" />
+    <link rel="stylesheet" href="css/style.css?v=50" />
   </head>
   <body>
     <div id="app">
@@ -111,8 +111,8 @@
         <div class="panel hidden" data-view="title" id="view-title">
           <p class="kicker">TWIN-STICK SHOOTER</p>
           <h1>SPACE<br />SURVIVOR</h1>
-          <p class="subtitle mobile-only">História, sobrevivência ou dois pilotos. Analógicos na tela na partida.</p>
-          <p class="subtitle desktop-only">História, sobrevivência ou dois pilotos. Teclado, mouse ou DualShock.</p>
+          <p class="subtitle mobile-only">Sobrevivência sem fim. Analógicos na tela na partida.</p>
+          <p class="subtitle desktop-only">Sobrevivência sem fim. Teclado, mouse ou DualShock.</p>
 
           <label class="name-row">
             Nome do piloto
@@ -120,8 +120,8 @@
           </label>
 
           <div class="btn-row">
-            <button id="btn-continue" type="button" class="hidden">CONTINUAR</button>
-            <button id="btn-story" type="button">HISTÓRIA</button>
+            <button id="btn-continue" type="button" class="hidden" data-feature="story">CONTINUAR</button>
+            <button id="btn-story" type="button" data-feature="story">HISTÓRIA</button>
             <button id="btn-survival" type="button">SOBREVIVÊNCIA</button>
             <button id="btn-link" type="button" class="hidden" data-feature="online">
               <span class="btn-link-lock" aria-hidden="true"></span>
@@ -168,7 +168,7 @@
             <button type="button" data-dev-fight="mega:prisma">PRISMA</button>
             <button type="button" data-dev-fight="mega:orbita">ÓRBITA</button>
           </div>
-          <p class="dev-lab-label">Bosses da história</p>
+          <p class="dev-lab-label">Bosses clássicos</p>
           <div class="btn-row">
             <button type="button" data-dev-fight="boss:mini_rock">FRAGMENTO-ALFA</button>
             <button type="button" data-dev-fight="boss:mini_hunter">INTERCEPTADOR</button>
@@ -248,7 +248,7 @@
           </div>
         </div>
 
-        <div class="panel hidden" data-view="brief" id="view-brief">
+        <div class="panel hidden" data-view="brief" id="view-brief" data-feature="story">
           <p class="kicker" id="brief-kicker">FASE 1 / 8</p>
           <h1 id="brief-title">Campo</h1>
           <p class="subtitle" id="brief-text"></p>
@@ -267,7 +267,7 @@
               <strong>Sobrevivência</strong>
               <ol id="rank-survival"></ol>
             </div>
-            <div>
+            <div data-feature="story">
               <strong>História</strong>
               <ol id="rank-story"></ol>
             </div>
@@ -320,11 +320,11 @@
         <div class="panel hidden" data-view="pause" id="view-pause">
           <p class="kicker">PAUSADO</p>
           <h1>HOLD</h1>
-          <p class="subtitle mobile-only" id="pause-hint">Salvar grava a partida. Botão PAUSA no canto ou volte aqui pelo menu.</p>
-          <p class="subtitle desktop-only">Salvar grava a partida inteira. Esc ou P pausam de novo a qualquer momento.</p>
+          <p class="subtitle mobile-only" id="pause-hint"><span data-feature="story">Salvar grava a partida. </span>Botão PAUSA no canto ou volte aqui pelo menu.</p>
+          <p class="subtitle desktop-only"><span data-feature="story">Salvar grava a partida inteira. </span>Esc ou P pausam de novo a qualquer momento.</p>
           <div class="btn-row">
             <button id="btn-resume" type="button">CONTINUAR</button>
-            <button id="btn-pause-save" type="button" class="ghost">SALVAR PROGRESSO</button>
+            <button id="btn-pause-save" type="button" class="ghost" data-feature="story">SALVAR PROGRESSO</button>
             <button id="btn-pause-options" type="button" class="ghost">CONFIGURAÇÕES</button>
             <button id="btn-pause-menu" type="button" class="ghost">MENU</button>
           </div>
@@ -346,7 +346,7 @@
           <p id="save-msg" class="hint"></p>
         </div>
 
-        <div class="panel hidden" data-view="clear" id="view-clear">
+        <div class="panel hidden" data-view="clear" id="view-clear" data-feature="story">
           <p class="kicker">OBJETIVO CUMPRIDO</p>
           <h1>FASE OK</h1>
           <p class="subtitle" id="clear-text"></p>
@@ -356,7 +356,7 @@
           </div>
         </div>
 
-        <div class="panel hidden" data-view="win" id="view-win">
+        <div class="panel hidden" data-view="win" id="view-win" data-feature="story">
           <p class="kicker">CAMPANHA</p>
           <h1>VITÓRIA</h1>
           <p class="subtitle" id="win-text"></p>

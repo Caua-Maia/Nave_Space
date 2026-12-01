@@ -222,6 +222,9 @@ const Cloud = (() => {
 
   function boards() {
     if (KEY.indexOf("PENDING") === 0) return Promise.resolve({ ok: false, survival: [], story: [] });
+    if (typeof Features === "undefined" || !Features.on("story")) {
+      return board("survival").then((one) => ({ ok: one.ok, survival: one.list, story: [] }));
+    }
     return Promise.all([board("survival"), board("story")]).then((pair) => ({
       ok: pair[0].ok && pair[1].ok,
       survival: pair[0].list,

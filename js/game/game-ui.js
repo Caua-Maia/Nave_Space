@@ -105,8 +105,9 @@ const GameUi = (() => {
     e.btnPauseSave.disabled = !canSave;
   }
 
-  /** Fases da história, ou 0 quando o modo não está carregado (story.js fora do index). */
+  /** Fases da história, ou 0 com a flag story desligada ou sem story.js carregado. */
   function storyStageCount() {
+    if (typeof Features === "undefined" || !Features.on("story")) return 0;
     return typeof Story !== "undefined" && Story.stages ? Story.stages.length : 0;
   }
 

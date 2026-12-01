@@ -1893,7 +1893,7 @@
   function handleOverlayInput(input) {
     if ((state === "dead" || state === "clear" || state === "win") && input.confirmPressed && !typing()) {
       if (state === "dead") document.getElementById("btn-retry").click();
-      else if (state === "clear") document.getElementById("btn-next").click();
+      else if (state === "clear" && els.btnNext) els.btnNext.click();
     }
     if (input.pausePressed && !typing()) {
       if (state === "play" || state === "pause") pauseToggle();
