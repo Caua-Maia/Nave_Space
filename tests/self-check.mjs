@@ -1371,12 +1371,18 @@ try {
   const tag = hexSha256("nave-tag:" + uid).slice(0, 4).toUpperCase();
   const want = "Conta #" + tag + " criada. Digite um nome para entrar no ranking.";
   let got = "";
-  for (let i = 0; i < 40; i++) {
-    await new Promise((r) => setImmediate(r));
-    g.k("GameUi.refreshTitle()");
-    got = String(g.ctx.document.getElementById("story-save").textContent);
-    if (got === want) break;
+  let tagTimer;
+  try {
+    const tagP = Promise.resolve(g.k("Auth.tagOf(Auth.uid())"));
+    const timed = new Promise((_, rej) => {
+      tagTimer = setTimeout(() => rej(new Error("timeout na promise de Auth.tagOf")), 2000);
+    });
+    await Promise.race([tagP.then(() => new Promise((r) => setImmediate(r))), timed]);
+  } finally {
+    if (tagTimer) clearTimeout(tagTimer);
   }
+  g.k("GameUi.refreshTitle()");
+  got = String(g.ctx.document.getElementById("story-save").textContent);
   const g0 = bootGame({ storage: { "space-survivor-save-v3": JSON.stringify({ pilotId: pid, name: "" }) } });
   const got0 = String(g0.ctx.document.getElementById("story-save").textContent);
   if (got !== want) fail("E2-T10 título sem nome: esperado \"" + want + "\", veio \"" + got + "\"");
