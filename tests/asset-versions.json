@@ -1,7 +1,7 @@
 {
-  "_doc": "Linha de base do último bump local do CACHE (v75), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
-  "base": "v75",
-  "cache": 75,
+  "_doc": "Linha de base do último bump local do CACHE (v76), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
+  "base": "v76",
+  "cache": 76,
   "published": {
     "site": "https://caua-maia.github.io/Nave_Space/",
     "branch": "stage-2",
@@ -52,12 +52,12 @@
       "sha256": "f8c57338c145cc19aa28b85acd0467059c3cd29c88cdcc9099acecd17910b10d"
     },
     "js/auth.js": {
-      "v": 3,
-      "sha256": "95eb9adbb4d9ab3af3c5cdc0b744ceaee59733a634ff9baf5ea6416fe3e45c88"
+      "v": 4,
+      "sha256": "e25cdb746de5d9d06239f2e377472f792edccfe6a67997bb04f31a2162f04c01"
     },
     "js/cloud.js": {
-      "v": 58,
-      "sha256": "e3ce5fd691b9b805e8aa68ec829249e93a1ddfa369ec5cb43437021c290626ab"
+      "v": 59,
+      "sha256": "0f90a7ac5ec61d9f16ef0a7380a1952db20b7e3abfd8bfdf9285fbb42fe2d996"
     },
     "js/settings.js": {
       "v": 40,
@@ -88,8 +88,8 @@
       "sha256": "4c35346d25b0dfee7e1a490761a23dbc3dd0585a4bb9b1ef646f5e6664156501"
     },
     "js/game/game-ui.js": {
-      "v": 6,
-      "sha256": "1d01e3451543bbb9bb70e5fbe31185c9746dd6dfebed8c07065e066d37d4a3b9"
+      "v": 7,
+      "sha256": "4e51c6cb2df30b3dca930b71a1ff1c13431312e2de70d08fb5fea44e14aabb86"
     },
     "js/game/game-hud.js": {
       "v": 3,
@@ -104,8 +104,8 @@
       "sha256": "d28eb7e47cfcf45d8588f1c2a8106a337f6e5b557ca5efc8dee68a2fa2d03f03"
     },
     "js/game.js": {
-      "v": 81,
-      "sha256": "5748665f57e3682458658d13558340e520a385ec8d26ecf39d01b0ba927b90e4"
+      "v": 84,
+      "sha256": "1153dd6b8a1ff2737ae31b2e0b8c2c2072fdd049697497f59d15907db5ee17f5"
     },
     "js/main.js": {
       "v": 43,
