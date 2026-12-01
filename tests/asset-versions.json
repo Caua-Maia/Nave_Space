@@ -1,15 +1,15 @@
 {
-  "_doc": "Linha de base da última versão publicada (commit df83c80). Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\". Atualize este arquivo junto com o bump do CACHE.",
-  "base": "df83c80",
-  "cache": 68,
+  "_doc": "Linha de base da última versão publicada (CACHE v70). Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\". Atualize este arquivo junto com o bump do CACHE.",
+  "base": "v70",
+  "cache": 70,
   "files": {
     "js/audio.js": {
       "v": 39,
       "sha256": "d8b21cdb90df16f4791c52e1fa76d18a43133ba1b3e825e7274d6422bde24e4e"
     },
     "js/input.js": {
-      "v": 40,
-      "sha256": "243cb57649001e11ea5e9a9a4153f2e0a780378c7782f766257369ab35c19fcb"
+      "v": 41,
+      "sha256": "1d94da47a2fcdce39e84183f43304cc931a1d04f8f0c1e09a83dd9c0f9f7b658"
     },
     "js/platform.js": {
       "v": 39,
@@ -24,8 +24,8 @@
       "sha256": "463250fe91eda820de51dee8ee1a1d39032cd776dfb02f78cc8ee1e7e73336a5"
     },
     "js/entities.js": {
-      "v": 59,
-      "sha256": "6c63c05f1beac61faef8f0f2486966a7cb877c1e63fc09f525b67fbf8b211d87"
+      "v": 60,
+      "sha256": "1e40867de577ae8e0f855f9a9519bdc4c94921959929019481cb74c23ddfdff7"
     },
     "js/save.js": {
       "v": 51,
@@ -64,8 +64,8 @@
       "sha256": "51b7c2bc91e422760bc6c0488d97d765462f652cdccdf8385eeea05b79cbdcfd"
     },
     "js/megaboss/megaboss-survival.js": {
-      "v": 45,
-      "sha256": "f78cdf9c01bf4d3d51c6cc91749aa9e14d6442e8582f4a9a0a83cd247be9770b"
+      "v": 46,
+      "sha256": "48d3be932b7f45f43bb8c12fbff65950ab4db65eba546c92cad8a7a42c80746c"
     },
     "js/megaboss/megaboss-prisma.js": {
       "v": 46,
@@ -88,8 +88,8 @@
       "sha256": "682abaa94d59d4ba4017d16d02e1dc52f3e9406d5899d146fd49859b6c0742a6"
     },
     "js/game/game-hud.js": {
-      "v": 2,
-      "sha256": "59ed486caebf4f686c2cbc363e5482877700b0a4d6d2b6533e362040d9501a0e"
+      "v": 3,
+      "sha256": "ce153efb89fc60798b047a9dfd556a143f17e82bb6580efcff8e605c460d3781"
     },
     "js/game/game-collide.js": {
       "v": 1,
@@ -104,8 +104,8 @@
       "sha256": "43ba1d9e6b6c033efaf83288976c6c1fa56dd85285a072014f755e678a602d09"
     },
     "js/game.js": {
-      "v": 75,
-      "sha256": "e764f055599e2dcbfa8f7071e83ce4e657c99cbf7014c888d5027fcf6e12e690"
+      "v": 76,
+      "sha256": "c295c1eb4159c9ac9b05d7e461e51ff6eac7ea7dd55e54e58592eded480e9a0e"
     },
     "js/main.js": {
       "v": 43,
