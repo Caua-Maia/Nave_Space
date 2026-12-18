@@ -8,6 +8,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Dual-Stick Space Survivor</title>
+    <meta name="description" content="Pilote uma de três naves, combine melhorias e enfrente ondas de inimigos e megachefes neste jogo de sobrevivência espacial." />
     <script>
       (function () {
         function detect() {
@@ -30,7 +31,7 @@
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icons/icon-192.png" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="css/style.css?v=55" />
+    <link rel="stylesheet" href="css/style.css?v=56" />
   </head>
   <body>
     <div id="app">
@@ -66,8 +67,8 @@
               <span id="score">0</span>
             </div>
             <div class="stat hud-stat-combo" data-hud="combo" data-layout="combo" data-label="Combo">
-              <span class="label">COMBO</span>
-              <span id="combo">x1</span>
+              <span class="label" id="combo-hits">0 ACERTOS</span>
+              <span id="combo">×1</span>
             </div>
           </div>
         </div>
@@ -76,7 +77,7 @@
             <span class="label">TEMPO</span>
             <span id="time">0:00</span>
           </div>
-          <button type="button" id="pulse" class="hidden" aria-label="Pulso para dissipar tiros próximos"></button>
+          <button type="button" id="pulse" class="hidden" aria-label="Pulso para dissipar tiros e danificar inimigos próximos"></button>
         </div>
         <div id="boss-hud" class="hidden" data-layout="boss" data-label="Boss">
           <div id="boss-name">BOSS</div>
@@ -194,7 +195,7 @@
                 <li>Esquerdo — mover</li>
                 <li>Direito — mirar</li>
                 <li>R2 — atirar</li>
-                <li>L2 — dissipar tiros próximos</li>
+                <li>L2 — pulso de dano e defesa</li>
                 <li>Analógico e X — escolher melhoria</li>
                 <li>Options — pausar</li>
               </ul>
@@ -205,7 +206,7 @@
                 <li>WASD — mover</li>
                 <li>Mouse — mirar</li>
                 <li>Clique ou Espaço — atirar</li>
-                <li><span id="help-pulse">Q</span> ou clique direito — dissipar tiros próximos</li>
+                <li><span id="help-pulse">Q</span> ou clique direito — pulso de dano e defesa</li>
                 <li>1, 2 ou 3 — escolher melhoria · R — trocar opções</li>
                 <li>Esc — pausar</li>
               </ul>
@@ -217,14 +218,16 @@
                 <li>Esquerda anda; direita mira e dispara sozinha fora da zona morta</li>
                 <li>O jeito muda em Configurações</li>
                 <li>O HUD também pode ser arrastado</li>
-                <li>Pulso limpa os tiros inimigos próximos</li>
+                <li>Pulso limpa tiros e causa dano leve em área</li>
+                <li>Acertos somam combo até ×5. Escudos bloqueiam acertos.</li>
+                <li>+1× a cada 3 acertos da Lança, 4 do Bastião ou 6 do Dardo.</li>
               </ul>
             </div>
           </div>
           <p class="menu-pad hidden" data-help="keyboard">WASD ou setas, mouse para mirar, Espaço ou clique para atirar.</p>
           <p class="menu-pad hidden" data-help="mobile">Na partida, use os analógicos na tela. Tela cheia e HUD mudam em Configurações.</p>
           <p class="menu-pad hidden" data-help="gamepad">Conecte o controle antes de decolar. Options pausa; R2 atira.</p>
-          <p class="hint">Nome, nave, opções e ranking ficam salvos neste aparelho.</p>
+          <p class="hint">O progresso fica neste navegador. Ao salvar no ranking global, seu nome e sua pontuação ficam públicos.</p>
           <div class="btn-row">
             <button id="btn-help-back" type="button" class="ghost">VOLTAR</button>
           </div>
@@ -286,6 +289,10 @@
             </div>
           </div>
           <p id="rank-note" class="hint"></p>
+          <details id="rank-previous" class="hidden">
+            <summary>Arquivo local · pontuações anteriores</summary>
+            <ol id="rank-previous-list"></ol>
+          </details>
           <button id="btn-ranks-back" type="button" class="ghost">VOLTAR</button>
         </div>
 
@@ -336,6 +343,17 @@
               </select>
             </label>
           </div>
+          <details id="hangar-transfer">
+            <summary>Transferir hangar e configurações</summary>
+            <p class="hint">O arquivo inclui nave, créditos, pinturas e opções. Conta, nome, recorde e ranking ficam neste navegador.</p>
+            <div class="btn-row">
+              <button type="button" class="ghost" id="btn-export-hangar">BAIXAR CÓPIA</button>
+              <button type="button" class="ghost" id="btn-import-hangar">LER CÓPIA</button>
+              <input class="hidden" id="hangar-file" type="file" accept=".json,application/json" />
+            </div>
+            <p id="hangar-status" role="status" class="hint"></p>
+            <button type="button" class="hidden" id="btn-restore-hangar">SUBSTITUIR MEU HANGAR E OPÇÕES</button>
+          </details>
           <p class="hint opt-touch-only">O HUD não tem lugar fixo. Entre em EDITAR POSIÇÕES e arraste vida, onda, analógicos, pausa e o resto para qualquer ponto da tela.</p>
           <p class="hint help-desktop">No PC o HUD também pode ser reposicionado em EDITAR POSIÇÕES. Teclado, mouse e DualShock funcionam juntos.</p>
           <div class="btn-row">
@@ -377,6 +395,7 @@
           <p class="kicker">TRANSMISSÃO PERDIDA</p>
           <h1>GAME OVER</h1>
           <p class="subtitle" id="over-text"></p>
+          <p class="hint" id="over-stats"></p>
           <p class="hint" id="over-build"></p>
           <p class="hint" id="over-reward"></p>
           <label class="name-row" id="over-name-row">
@@ -389,6 +408,7 @@
             <button id="btn-over-menu" type="button" class="ghost">MENU</button>
           </div>
           <p id="save-msg" class="hint"></p>
+          <button type="button" class="feedback-link" id="btn-flight-report">Baixar dados da partida</button>
           <a class="feedback-link" href="feedback.html" target="_blank" rel="noopener noreferrer">Avaliar a partida ↗</a>
         </div>
 
@@ -424,29 +444,30 @@
     <script src="js/platform.js?v=39"></script>
     <script src="js/help-controls.js?v=2"></script>
     <script src="js/touch.js?v=42"></script>
-    <script src="js/entities.js?v=67"></script>
-    <script src="js/save.js?v=57"></script>
+    <script src="js/entities.js?v=68"></script>
+    <script src="js/save.js?v=58"></script>
     <script src="js/dev/dev-lab-defaults.js?v=1"></script>
     <script src="js/dev/dev-access.js?v=2"></script>
     <script src="js/auth.js?v=4"></script>
-    <script src="js/cloud.js?v=60"></script>
-    <script src="js/settings.js?v=41"></script>
-    <script src="js/megaboss/megaboss-titan.js?v=52"></script>
+    <script src="js/cloud.js?v=61"></script>
+    <script src="js/settings.js?v=42"></script>
+    <script src="js/megaboss/megaboss-titan.js?v=53"></script>
     <script src="js/megaboss/megaboss-survival.js?v=49"></script>
     <script src="js/megaboss/megaboss-prisma.js?v=49"></script>
     <script src="js/megaboss/megaboss-orbita.js?v=53"></script>
     <script src="js/easter-egg-stars.js?v=8"></script>
     <script src="js/game/game-bridge.js?v=1"></script>
-    <script src="js/game/game-ui.js?v=10"></script>
-    <script src="js/game/game-hud.js?v=6"></script>
-    <script src="js/game/game-collide.js?v=5"></script>
+    <script src="js/game/game-ui.js?v=11"></script>
+    <script src="js/game/game-hud.js?v=8"></script>
+    <script src="js/game/game-combat.js?v=1"></script>
+    <script src="js/game/game-collide.js?v=7"></script>
     <script src="js/game/game-spawn.js?v=3"></script>
-    <script src="js/game/game-upgrades.js?v=1"></script>
-    <script src="js/game.js?v=93"></script>
+    <script src="js/game/game-upgrades.js?v=3"></script>
+    <script src="js/game.js?v=96"></script>
     <script src="js/main.js?v=43"></script>
     <script>
       if ("serviceWorker" in navigator && location.protocol !== "file:") {
-        navigator.serviceWorker.register("sw.js?v=86", { updateViaCache: "none" }).catch(() => {
+        navigator.serviceWorker.register("sw.js?v=90", { updateViaCache: "none" }).catch(() => {
           console.warn("Modo offline indisponível neste navegador.");
         });
       }

@@ -12,9 +12,9 @@ const RunUpgrades = (() => {
     { id: "drone", name: "Ala de escolta", kind: "Drone", rarity: "Épica", pair: "rate",
       effect: "Cada drone dispara à frente com você, a cada 3 disparos.", value: n => n + " em órbita" },
     { id: "pulse", name: "Onda de choque", kind: "Área", rarity: "Comum", pair: "titan",
-      effect: "O pulso limpa tiros em uma área maior e recarrega mais rápido.", value: n => pulseRadius(n) + " px · " + pulseGap(n) + " s" },
+      effect: "Amplia a área de dano e de limpeza de tiros. Reduz a recarga.", value: n => pulseRadius(n) + " px · " + pulseGap(n) + " s" },
     { id: "crit", name: "Precisão", kind: "Combo", rarity: "Rara", pair: "rate",
-      effect: "Com 3 ou mais eliminações em série, cada quarto disparo é crítico.", value: n => "×" + (1 + n * 0.5) + " dano" },
+      effect: "Com 3 ou mais acertos em série, cada quarto disparo é crítico.", value: n => "×" + (1 + n * 0.5) + " dano" },
     { id: "risk", name: "Sobrecarga", kind: "Risco", rarity: "Épica", pair: "repair",
       effect: "Troca blindagem máxima por dano nos tiros da nave.", value: (n, s) => Math.round(s.hp * (1 - n * 0.15)) + " HP · +" + n * 25 + "%" },
     { id: "repair", name: "Autorreparo", kind: "Suporte", rarity: "Comum", pair: "shield",
@@ -30,6 +30,7 @@ const RunUpgrades = (() => {
   function start(ship) {
     ship.build = {
       levels: Object.fromEntries(catalog.map(u => [u.id, 0])),
+      moved: false, pulses: 0, bestCombo: 0, kills: 0, bosses: 0,
       choices: [], rerolls: 2, shots: 0, pulseLeft: 0, angle: 0, nextWave: 2,
     };
   }
@@ -37,10 +38,10 @@ const RunUpgrades = (() => {
   function offer(build, reroll = false) {
     if (reroll && (!build.rerolls || !build.choices.length)) return false;
     const pool = catalog.filter(u => build.levels[u.id] < 2 && (!reroll || !build.choices.includes(u)));
-    if (pool.length < 3) return false;
+    if (!pool.length || (reroll && pool.length < 3)) return false;
     if (reroll) build.rerolls--;
     build.choices = [];
-    while (build.choices.length < 3) {
+    while (pool.length && build.choices.length < 3) {
       let ticket = Math.random() * pool.reduce((sum, u) => sum + weights[u.rarity], 0);
       const index = pool.findIndex(u => (ticket -= weights[u.rarity]) < 0);
       build.choices.push(pool.splice(index, 1)[0]);
@@ -132,17 +133,19 @@ const RunUpgrades = (() => {
     }
   }
 
-  function tick(ship, dt, pressed, bullets, rings) {
+  function tick(ship, dt, pressed, bullets, rings, onPulse) {
     const b = ship.build;
     b.angle = (b.angle + dt * 2.4) % TAU;
     b.pulseLeft = Math.max(0, b.pulseLeft - dt);
     if (!pressed || b.pulseLeft > 0) return;
+    b.pulses++;
     b.pulseLeft = pulseGap(b.levels.pulse);
     const radius = pulseRadius(b.levels.pulse);
     rings.push(new BlastRing(ship.x, ship.y, radius, "#57e8fc", 0.32));
     for (const shot of bullets) {
       if (!shot.fromPlayer && dist2(shot, ship) <= radius * radius) shot.life = 0;
     }
+    onPulse?.(ship, radius);
     const count = b.levels.titan * 10;
     for (let i = 0; i < count; i++) {
       auxiliary(bullets, ship, ship.x, ship.y, ship.aim + TAU * i / count, 16, "#83ffd1");

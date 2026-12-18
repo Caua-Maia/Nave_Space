@@ -9,9 +9,13 @@ import { pathToFileURL } from "node:url";
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const channel = process.env.SMOKE_BROWSER || "chrome";
 const artifacts = process.env.SMOKE_ARTIFACTS;
-const base = "/Nave_Space/";
+const base = process.env.SMOKE_BASE === "/" ? "/" : "/Nave_Space/";
 const packaged = process.env.SMOKE_ROOT;
 const root = packaged ? pathToFileURL(resolve(packaged) + sep) : new URL("../", import.meta.url);
+const cacheName = (await readFile(new URL("sw.js", root), "utf8")).match(/const CACHE = "([^"]+)"/)[1];
+const version = +cacheName.split("-v").at(-1);
+const oldName = "space-survivor-v" + (version - 1);
+let legacy = false;
 const errors = [];
 const types = { html: "text/html", js: "text/javascript", css: "text/css", png: "image/png", json: "application/json" };
 const server = createServer(async (req, res) => {
@@ -21,6 +25,10 @@ const server = createServer(async (req, res) => {
     if (!/^(index\.html|feedback\.html|manifest\.json|sw\.js|(?:js|css|icons)\/[\w/-]+\.(js|css|png))$/.test(file)) throw Error();
     // O PC do desenvolvedor pode ter o lab ligado. O workflow valida o arquivo real antes de publicar.
     let content = await readFile(new URL(file, root));
+    if (legacy && file === "index.html") {
+      content = content.toString().replace("sw.js?v=" + version, "sw.js?v=" + (version - 1));
+    }
+    if (legacy && file === "sw.js") content = content.toString().replace(cacheName, oldName);
     if (!packaged && file === "js/dev/dev-lab-defaults.js") {
       content = content.toString().replace(/enabled:\s*true/, "enabled: false");
     }
@@ -72,9 +80,23 @@ async function upgrades(page, mobile = false) {
   else await page.keyboard.press("1");
   await page.waitForFunction(t => GameBridge.k.getElapsed() > t, time);
   assert.equal(await page.evaluate(() => Object.values(GameBridge.k.getPlayer().build.levels).reduce((a,b) => a+b)), 1);
+  // A mesma sequência mata alvos sem disparar de novo. O painel deve reagir de imediato.
+  await page.evaluate(() => {
+    const k = GameBridge.k, p = k.getPlayer();
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI * (i + .5) / 3;
+      const en = spawnPooledEnemy(k.getEnemies(), p.x + 95 * Math.cos(a), p.y + 95 * Math.sin(a), "chaser", 1);
+      en.hp = .25;
+      en.speed = 0;
+    }
+  });
   if (mobile) await page.locator("#pulse").tap();
   else await page.keyboard.press("q");
   await page.waitForFunction(() => GameBridge.k.getPlayer().build.pulseLeft > 0);
+  await page.waitForFunction(() => GameBridge.k.getPlayer().build.kills >= 6);
+  assert.equal(await page.locator("#combo-hits").innerText(), "6 ACERTOS");
+  assert.equal(await page.locator("#combo").innerText(), mobile ? "×3" : "×2");
+  await capture(page, mobile ? "pulse-mobile" : "pulse");
   console.log("ok melhorias • pausa, três opções, troca, escolha e pulso", mobile ? "por toque" : "por teclado");
 }
 
@@ -138,7 +160,15 @@ async function desktop(page) {
   assert.match(await page.locator("#over-text").textContent(), /Causa: Disparo inimigo/);
   assert.match(await page.locator("#over-reward").textContent(), /^\+1 crédito ·/);
   await capture(page, "game-over");
-  const [feedback] = await Promise.all([page.waitForEvent("popup"), page.locator(".feedback-link").click()]);
+  const [report] = await Promise.all([page.waitForEvent("download"), page.locator("#btn-flight-report").click()]);
+  const reportText = await readFile(await report.path(), "utf8");
+  assert.doesNotMatch(reportText, /Teste local|name|token|pilotId|run_id|uid/i);
+  const logs = JSON.parse(reportText).events;
+  assert.equal(logs[0].event, "run_started");
+  assert.equal(logs.at(-1).event, "run_ended");
+  assert.equal(logs.at(-1).pulses, 1);
+  assert.equal(logs.at(-1).cause, "Disparo inimigo");
+  const [feedback] = await Promise.all([page.waitForEvent("popup"), page.locator("a.feedback-link").click()]);
   await feedback.waitForLoadState();
   assert.equal(await feedback.locator("textarea").count(), 7);
   await feedback.locator("textarea").first().fill("Teste de voo");
@@ -158,6 +188,31 @@ async function desktop(page) {
   assert.equal(await page.locator("#pilot-name").inputValue(), "Teste local");
   assert.equal(await page.evaluate(() => Save.load().shipId), "dardo");
   assert.equal(await page.evaluate(() => Save.load().career.credits), 1);
+  await page.locator("#btn-options").click();
+  await page.locator("#hangar-transfer summary").click();
+  const [copy] = await Promise.all([page.waitForEvent("download"), page.locator("#btn-export-hangar").click()]);
+  const raw = await readFile(await copy.path(), "utf8");
+  assert.doesNotMatch(raw, /pilotId|Teste local|token|uid|Board|bestScore/);
+  const upload = text => page.locator("#hangar-file").setInputFiles({
+    name: "hangar.json", mimeType: "application/json", buffer: Buffer.from(text)
+  });
+  await upload("{");
+  await page.locator("#hangar-status").filter({ hasText: "inválida" }).waitFor();
+  assert.equal(await page.locator("#btn-restore-hangar").isVisible(), false);
+  const id = await page.evaluate(() => {
+    Save.setShip("bastiao");
+    Save.setOptions({ pulseKey: "KeyE" });
+    return Save.getPilotId();
+  });
+  await upload(raw);
+  await page.locator("#btn-restore-hangar").waitFor();
+  assert.equal(await page.evaluate(() => Save.load().shipId), "bastiao");
+  await page.locator("#btn-restore-hangar").click();
+  assert.deepEqual(await page.evaluate(() => [
+    Save.getPilotId(), Save.load().shipId, Save.load().career.credits, Input.pulseLabel()
+  ]), [id, "dardo", 1, "Q"]);
+  await page.locator("#btn-opt-back").click();
+  console.log("ok hangar • download, rejeição de arquivo inválido, prévia, confirmação e identidade preservada");
   await page.locator("#btn-ranks").click();
   await page.locator("#rank-survival li").filter({ hasText: "Teste local" }).waitFor();
   console.log("ok desktop • hangar, movimento, tiro, pausa, colisão fatal, retry, save e ranking local");
@@ -272,6 +327,36 @@ async function mobileLoad(page) {
   await capture(page, "mobile-load");
 }
 
+async function updateWorker(page, url) {
+  // Mesmo protocolo de instalação, cache e URL de registro da versão anterior.
+  legacy = true;
+  try {
+    await page.goto(url, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    assert.ok(await page.evaluate(name => caches.has(name), oldName));
+    await page.evaluate(() => Save.setOptions({ pulseKey: "KeyE" }));
+  } finally {
+    legacy = false;
+  }
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting);
+  assert.ok(await page.evaluate(name => caches.has(name), oldName));
+  const context = page.context();
+  await page.close();
+  const next = await context.newPage();
+  await next.goto(url, { waitUntil: "networkidle" });
+  await next.waitForFunction(async ([oldCache, cache]) =>
+    await caches.has(cache) && !await caches.has(oldCache), [oldName, cacheName]);
+  await context.setOffline(true);
+  assert.ok((await next.reload()).fromServiceWorker());
+  assert.equal(await next.evaluate(() => Save.load().options.pulseKey), "KeyE");
+  await next.locator("#btn-enter").click();
+  await next.locator("#btn-survival").click();
+  await start(next, "bastiao");
+  assert.equal(await next.evaluate(() => typeof GameCombat.pulse), "function");
+  console.log("ok atualização simulada •", oldName, "→", cacheName, "com preferências e recarga offline");
+}
+
 async function offline(page, url) {
   // A primeira recarga já deve funcionar offline, sem aquecer URLs ?v= pelo SW.
   let navigations = 0;
@@ -291,20 +376,26 @@ async function offline(page, url) {
 
 const browser = await chromium.launch({ channel, headless: true });
 try {
-  console.log(channel, browser.version(), "• Supabase simulado sem conexão");
+  console.log(channel, browser.version(), process.env.SMOKE_PREVIEW === "1" ? "• pacote sem nuvem" : "• Supabase simulado sem conexão");
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${server.address().port}${base}`;
-  for (const test of [desktop, bosses, mobile, offline]) {
+  for (const test of [desktop, bosses, mobile, offline, updateWorker]) {
     const context = await browser.newContext(test === mobile
       ? { isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }
       : { viewport: { width: 1280, height: 720 } });
-    await context.addInitScript(dev => {
+    if (process.env.SMOKE_PREVIEW === "1") {
+      context.on("request", req => {
+        if (/^https?:/.test(req.url()) && !req.url().startsWith(url)) errors.push("Acesso externo no pacote de teste");
+      });
+    }
+    await context.addInitScript(({ dev, preview }) => {
       if (dev) localStorage.setItem("space-survivor-dev-unlock-v1", "1");
+      if (preview) return;
       const fetch = window.fetch;
       window.fetch = (url, ...args) => new URL(url, location.href).hostname.endsWith(".supabase.co")
         ? Promise.reject(new TypeError("Supabase offline (smoke)"))
         : fetch(url, ...args);
-    }, test === bosses);
+    }, { dev: test === bosses, preview: process.env.SMOKE_PREVIEW === "1" });
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
     page.on("pageerror", e => errors.push(e.stack || e.message));
@@ -312,7 +403,7 @@ try {
     page.on("dialog", d => { errors.push(d.message()); d.dismiss(); });
     page.on("response", r => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
     try {
-      if (test !== offline) {
+      if (test !== offline && test !== updateWorker) {
         await page.goto(url, { waitUntil: "networkidle" });
         await page.locator("#btn-enter").click();
         await page.locator("#view-title").waitFor();

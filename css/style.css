@@ -463,6 +463,14 @@ body:not(.hud-edit) #boss-hud:not(.hidden) + #boss-hud-mega:not(.hidden) {
 
 #combo {
   color: var(--amber);
+  padding-bottom: 4px;
+  min-width: 3.2ch;
+  background: linear-gradient(currentColor, currentColor) left bottom / 0 3px no-repeat;
+}
+
+#combo-hits {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .pad-status {
@@ -598,6 +606,16 @@ body:not(.hud-edit) #boss-hud:not(.hidden) + #boss-hud-mega:not(.hidden) {
 #paints button:disabled { cursor: default; opacity: .65; }
 #over-reward { margin: 10px auto; color: var(--amber); }
 #over-reward:empty { display: none; }
+#btn-flight-report {
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  font: inherit;
+  font-size: 14px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 .feedback-link { display: inline-block; padding: 9px; font-size: 14px; color: var(--cyan); }
 
 .ship-card strong {
@@ -806,6 +824,12 @@ body[data-platform="desktop"] #btn-ranks-back:active {
   display: none;
 }
 
+#combo.combo-peak {
+  color: #fff1ab;
+  text-shadow: 0 0 12px #ffb330;
+}
+
+.hud-stat-combo.combo-decay #combo { color: #ff9a88; }
 .hud-stat-combo.combo-decay {
   color: #ff9a88;
   transition: color 0.15s ease;
@@ -1359,6 +1383,21 @@ body.hud-edit [data-layout]::before {
   text-align: left;
   margin: 0 0 16px;
 }
+
+#hangar-transfer, #rank-previous {
+  margin: 12px auto;
+  max-width: 100%;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+#hangar-transfer summary, #rank-previous summary {
+  color: var(--cyan);
+  cursor: pointer;
+  padding: 8px;
+}
+
+#rank-previous-list { text-align: left; }
 
 body[data-platform="desktop"] #view-options { width: min(680px, 96vw); }
 #view-options h1 { font-size: clamp(22px, 5vw, 38px); }

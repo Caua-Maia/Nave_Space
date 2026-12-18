@@ -212,6 +212,14 @@ const GameUi = (() => {
     });
   }
 
+  function downloadJson(file, text) {
+    const link = document.createElement("a");
+    link.download = file;
+    link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
   function fillRanks() {
     const e = els();
     const paint = (survival, story) => {
@@ -220,6 +228,8 @@ const GameUi = (() => {
     };
     if (e.rankNote) e.rankNote.textContent = "Carregando ranking global…";
     const s = api.data();
+    e.rankPrevious.classList.toggle("hidden", !s.previousBoard.length);
+    fillRankOl(e.rankPreviousList, api.dedupeLocalBoard(s.previousBoard));
     paint(api.dedupeLocalBoard(s.survivalBoard), api.dedupeLocalBoard(s.storyBoard));
     if (typeof Cloud === "undefined") {
       if (e.rankNote) e.rankNote.textContent = "Ranking só neste aparelho.";
@@ -234,8 +244,8 @@ const GameUi = (() => {
       const hasOld = (boards.survival || []).some((row) => row.verified === false);
       if (e.rankNote) {
         e.rankNote.textContent = hasOld
-          ? "Top 10 global (melhor score por piloto). “Antigo” é pontuação de antes da verificação."
-          : "Top 10 global (melhor score por piloto).";
+          ? "Top 10 global por piloto · inclui regras anteriores. “Antigo” é pontuação de antes da verificação."
+          : "Top 10 global por piloto · inclui regras anteriores.";
       }
       paint(boards.survival, boards.story);
     });
@@ -248,6 +258,7 @@ const GameUi = (() => {
       devStats: document.getElementById("dev-stats"),
       pulse: document.getElementById("pulse"),
       pauseBuild: document.getElementById("pause-build"),
+      overStats: document.getElementById("over-stats"),
       overBuild: document.getElementById("over-build"),
       overReward: document.getElementById("over-reward"),
       paintShop: document.getElementById("paint-shop"),
@@ -255,6 +266,7 @@ const GameUi = (() => {
       paintGoal: document.getElementById("paint-goal"),
       paints: document.getElementById("paints"),
       score: document.getElementById("score"),
+      comboHits: document.getElementById("combo-hits"),
       combo: document.getElementById("combo"),
       hp: document.getElementById("hp-bar"),
       hpNum: document.getElementById("hp-num"),
@@ -296,6 +308,7 @@ const GameUi = (() => {
       btnEnter: document.getElementById("btn-enter"),
       btnHelp: document.getElementById("btn-help"),
       btnHelpBack: document.getElementById("btn-help-back"),
+      btnFlightReport: document.getElementById("btn-flight-report"),
       btnOptions: document.getElementById("btn-options"),
       btnPauseOptions: document.getElementById("btn-pause-options"),
       btnOptBack: document.getElementById("btn-opt-back"),
@@ -318,6 +331,8 @@ const GameUi = (() => {
       overName: document.getElementById("over-name"),
       overNameRow: document.getElementById("over-name-row"),
       btnSaveScore: document.getElementById("btn-save-score"),
+      rankPrevious: document.getElementById("rank-previous"),
+      rankPreviousList: document.getElementById("rank-previous-list"),
       rankNote: document.getElementById("rank-note"),
       btnRetry: document.getElementById("btn-retry"),
       btnOverMenu: document.getElementById("btn-over-menu"),
@@ -356,6 +371,7 @@ const GameUi = (() => {
     syncPauseSave,
     refreshTitle,
     formatTime,
+    downloadJson,
     fillRanks,
     fillRankOl,
   };

@@ -1,7 +1,7 @@
 const Cloud = (() => {
   const URL = "https://sncenrdjoxbbzvlxyrcj.supabase.co";
   const KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNuY2VucmRqb3hiYnp2bHh5cmNqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5NDQ4NjEsImV4cCI6MjEwNzUyMDg2MX0.K1sYHW0yhqemlCnf_QcmjIlWSiN9bTCRVT6WfCMLuqQ";
-  const CLIENT = "web-e3";
+  const CLIENT = "web-e3-score2";
   const PENDING_KEY = "nave-cloud-pending-v1";
   const RUN_TTL_MS = 12 * 3600 * 1000;
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -23,7 +23,8 @@ const Cloud = (() => {
   let coopListener = null;
   let lastStartReason = "";
   let networkTimeoutMs = 10000;
-  const runExpiry = {};
+  const runExpiry = new Map();
+  let flushing = null;
 
   function setNetworkTimeout(ms) {
     const n = Number(ms);
@@ -183,7 +184,9 @@ const Cloud = (() => {
     if (body && body.ok === true && isRunId(body.run_id)) {
       lastStartReason = "";
       const until = Date.parse(body.expires_at);
-      runExpiry[body.run_id] = Number.isFinite(until) ? until : Date.now() + RUN_TTL_MS;
+      // Limita também as partidas abandonadas antes de enviar uma pontuação.
+      if (runExpiry.size >= 16) runExpiry.delete(runExpiry.keys().next().value);
+      runExpiry.set(body.run_id, Number.isFinite(until) ? until : Date.now() + RUN_TTL_MS);
       return body.run_id;
     }
     if (body && body.reason) lastStartReason = String(body.reason);
@@ -213,7 +216,7 @@ const Cloud = (() => {
   function readPending() {
     try {
       const list = JSON.parse(localStorage.getItem(PENDING_KEY) || "[]");
-      return Array.isArray(list) ? list.filter((p) => p && isRunId(p.runId) && p.payload) : [];
+      return Array.isArray(list) ? list.filter((p) => p && isRunId(p.runId) && p.payload).slice(-5) : [];
     } catch (err) {
       return [];
     }
@@ -228,7 +231,7 @@ const Cloud = (() => {
 
   function keepPending(runId, payload) {
     const list = readPending().filter((p) => p.runId !== runId);
-    list.push({ runId, payload, until: runExpiry[runId] || Date.now() + RUN_TTL_MS });
+    list.push({ runId, payload, until: runExpiry.get(runId) || Date.now() + RUN_TTL_MS });
     writePending(list);
   }
 
@@ -280,27 +283,35 @@ const Cloud = (() => {
     return sendScore(payload, runId)
       .then((r) => {
         if (r.retry) keepPending(runId, payload);
-        else if (!r.local) dropPending(runId);
+        else if (r.final) {
+          runExpiry.delete(runId);
+          dropPending(runId);
+        }
         return { ok: r.ok, reason: r.reason, final: r.final };
       })
       .catch(() => ({ ok: false, reason: "network", final: false }));
   }
 
-  /** No boot: reenvia 1x o que ficou sem rede, se a partida ainda estiver no prazo. */
+  // Mantém a fila até uma resposta definitiva. Uma segunda abertura offline
+  // não apaga o resultado e duas chamadas na mesma aba compartilham o envio.
   function flushPending() {
+    if (flushing) return flushing;
     const list = readPending();
     if (!list.length || !configured()) return Promise.resolve([]);
-    writePending([]);
-    const now = Date.now();
-    return Promise.all(
-      list.map((p) =>
-        Number(p.until) > now
-          ? sendScore(p.payload, p.runId)
-              .then((r) => ({ runId: p.runId, ok: r.ok, reason: r.reason }))
-              .catch(() => ({ runId: p.runId, ok: false, reason: "network" }))
-          : Promise.resolve({ runId: p.runId, ok: false, reason: "run_expired" })
-      )
-    );
+    flushing = Promise.all(list.map(async ({ runId, payload, until }) => {
+      if (!Number.isFinite(until) || until <= Date.now()) {
+        dropPending(runId);
+        return { runId, ok: false, reason: "run_expired" };
+      }
+      try {
+        const r = await sendScore(payload, runId);
+        if (r.final || r.local || r.reason === "name_invalid") dropPending(runId);
+        return { runId, ok: r.ok, reason: r.reason };
+      } catch {
+        return { runId, ok: false, reason: "network" };
+      }
+    })).finally(() => { flushing = null; });
+    return flushing;
   }
 
   function boardRow(row) {

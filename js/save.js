@@ -2,31 +2,46 @@ const Save = (() => {
   const KEY = "space-survivor-save-v3";
   const OLD_KEYS = ["space-survivor-save-v2", "space-survivor-save-v1"];
   const MAX_BOARD = 10;
+  const SCORE_RULES = 2;
   const paints = [
     { id: "original", name: "Original", color: "", cost: 0 },
     { id: "aurora", name: "Aurora", color: "#72ffbf", cost: 3 },
+    { id: "solar", name: "Solar", color: "#ffae52", hits: 20 },
     { id: "violeta", name: "Violeta", color: "#bd9bff", cost: 6 },
   ];
 
   function career(raw) {
-    const owned = paints.filter(p => !p.cost || (Array.isArray(raw?.owned) && raw.owned.includes(p.id))).map(p => p.id);
+    const owned = paints.filter(p => p.cost === 0 || (Array.isArray(raw?.owned) && raw.owned.includes(p.id))).map(p => p.id);
     return {
       credits: Number.isSafeInteger(raw?.credits) ? Math.max(0, raw.credits) : 0,
       bestWave: Number.isSafeInteger(raw?.bestWave) ? Math.max(0, raw.bestWave) : 0,
+      bestScore: Number.isSafeInteger(raw?.bestScore) ? Math.max(0, raw.bestScore) : 0,
+      bestCombo: Number.isSafeInteger(raw?.bestCombo) ? Math.max(0, raw.bestCombo) : 0,
       owned,
       paint: owned.includes(raw?.paint) ? raw.paint : "original",
     };
   }
 
-  function rewardFlight(wave, megas) {
+  function rewardFlight(wave, megas, score = 0, hits = 0) {
     const data = load();
     const c = data.career;
     const bonus = c.bestWave < 4 && wave >= 4 ? 2 : 0;
     const earned = Number(wave >= 2) + Number(wave >= 4) + 2 * megas + bonus;
+    const previous = c.bestScore;
+    c.bestScore = Math.max(previous, score);
+    c.bestCombo = Math.max(c.bestCombo, hits);
+    const unlock = paints.find(p => p.hits && hits >= p.hits && !c.owned.includes(p.id));
+    if (unlock) c.owned.push(unlock.id);
     c.bestWave = Math.max(c.bestWave, wave);
     c.credits += earned;
     write(data);
-    return { earned, bonus, credits: c.credits };
+    const challenge = paints.find(p => p.hits && !c.owned.includes(p.id));
+    const next = paints.find(p => p.cost && !c.owned.includes(p.id));
+    const goal = unlock ? "Pintura " + unlock.name + " liberada!"
+      : challenge ? challenge.name + " · melhor série " + c.bestCombo + "/" + challenge.hits
+      : next ? next.name + (c.credits >= next.cost ? " disponível no hangar" : " · " + c.credits + "/" + next.cost + " créditos")
+      : "Todas as pinturas liberadas";
+    return { earned, bonus, credits: c.credits, previous, goal };
   }
 
   function equipPaint(id) {
@@ -35,7 +50,7 @@ const Save = (() => {
     const data = load();
     const c = data.career;
     if (!c.owned.includes(id)) {
-      if (c.credits < item.cost) return false;
+      if (item.hits || c.credits < item.cost) return false;
       c.credits -= item.cost;
       c.owned.push(id);
     }
@@ -144,12 +159,16 @@ const Save = (() => {
   }
 
   function packFromRaw(src) {
+    const current = src.scoreRules === SCORE_RULES;
+    const board = Array.isArray(src.survivalBoard) ? src.survivalBoard : [];
     return {
       pilotId: normalizePilotId(src.pilotId) || newPilotId(),
       name: typeof src.name === "string" ? src.name.slice(0, 16) : "",
       shipId: src.shipId === "dardo" || src.shipId === "bastiao" ? src.shipId : "lanca",
       story: { nextStage: 1, campaignScore: 0, cleared: 0, ...(src.story || {}) },
-      survivalBoard: Array.isArray(src.survivalBoard) ? src.survivalBoard : [],
+      scoreRules: SCORE_RULES,
+      survivalBoard: current ? board : [],
+      previousBoard: current && Array.isArray(src.previousBoard) ? src.previousBoard : current ? [] : board,
       storyBoard: Array.isArray(src.storyBoard) ? src.storyBoard : [],
       session: src.session && src.session.v === 2 ? src.session : null,
       options: mergeOptions(src.options),
@@ -289,7 +308,7 @@ const Save = (() => {
     list.push({
       pilotId: normalizePilotId(entry.pilotId) || data.pilotId,
       name: (entry.name || data.name || "ANÔNIMO").slice(0, 16),
-      score: entry.score | 0,
+      score: Number.isSafeInteger(entry.score) ? Math.max(0, entry.score) : 0,
       extra: entry.extra || "",
       shipId: entry.shipId || data.shipId || "lanca",
       date: Date.now(),
@@ -309,6 +328,46 @@ const Save = (() => {
     return data.options;
   }
 
+  // O arquivo é local e editável. Nunca usar seus campos para validar o ranking.
+  function exportHangar() {
+    const { shipId, options, career: c } = load();
+    const { credits, bestWave, bestCombo, owned, paint } = c;
+    return JSON.stringify({ format: "astra-hangar", version: 1, shipId, options,
+      career: { credits, bestWave, bestCombo, owned, paint } }, null, 2);
+  }
+
+  function readHangar(text) {
+    if (typeof text !== "string" || text.length > 32768) return null;
+    const src = parseSave(text);
+    const c = src?.career;
+    const opt = src?.options;
+    if (src?.format !== "astra-hangar" || src.version !== 1 ||
+        !["lanca", "bastiao", "dardo"].includes(src.shipId) ||
+        !opt || typeof opt !== "object" || Array.isArray(opt) || !Number.isFinite(opt.volume) ||
+        !c || ![c.credits, c.bestWave, c.bestCombo].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 1e9) ||
+        !Array.isArray(c.owned) || !c.owned.includes("original") || !c.owned.includes(c.paint) ||
+        c.owned.some(id => !paints.some(p => p.id === id))) return null;
+    try {
+      return { shipId: src.shipId, options: mergeOptions(opt), career: career(c) };
+    } catch {
+      return null;
+    }
+  }
+
+  function restoreHangar(text) {
+    const src = readHangar(text);
+    if (!src) return false;
+    const data = load();
+    if (!persistent) return false;
+    src.options.introSeen = data.options.introSeen;
+    src.options.showCoop = data.options.showCoop;
+    src.career.bestScore = data.career.bestScore;
+    const previous = lastRaw;
+    write({ ...data, ...src });
+    if (!persistent) lastRaw = previous;
+    return persistent;
+  }
+
   function getPilotId() {
     return load().pilotId;
   }
@@ -318,6 +377,9 @@ const Save = (() => {
     paints,
     rewardFlight,
     equipPaint,
+    exportHangar,
+    readHangar,
+    restoreHangar,
     isPersistent: () => persistent,
     getPilotId,
     pilotTag,

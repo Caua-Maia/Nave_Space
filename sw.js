@@ -1,4 +1,4 @@
-const CACHE = "space-survivor-v86";
+const CACHE = "space-survivor-v90";
 const BASE = new URL("./", self.location);
 const FILES = [
   "",
@@ -26,6 +26,7 @@ const FILES = [
   "js/game/game-bridge.js",
   "js/game/game-ui.js",
   "js/game/game-hud.js",
+  "js/game/game-combat.js",
   "js/game/game-collide.js",
   "js/game/game-spawn.js",
   "js/game/game-upgrades.js",

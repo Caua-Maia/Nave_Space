@@ -1,6 +1,6 @@
 # Documentação do projeto
 
-Para começar, veja [como organizar um teste e o material de divulgação](DIVULGACAO.md) e [a validação da v86](roadmap/ASTRA-VALIDACAO.md).
+Para a versão atual, veja [a validação da v90 e o plano de migração](roadmap/ASTRA-V90.md). Para consultar o histórico, veja [como organizar um teste e o material de divulgação](DIVULGACAO.md) e [a validação da v86](roadmap/ASTRA-VALIDACAO.md).
 
 ## Guias (dia a dia)
 

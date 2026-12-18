@@ -222,6 +222,65 @@ const Settings = (() => {
     if (typeof Cloud !== "undefined") Cloud.sync();
   }
 
+  let transferVersion = 0;
+  let transferText = "";
+
+  function prepareTransfer(available) {
+    transferVersion++;
+    transferText = "";
+    const panel = document.getElementById("hangar-transfer");
+    panel.open = false;
+    panel.classList.toggle("hidden", !available);
+    document.getElementById("hangar-status").textContent = "";
+    document.getElementById("btn-restore-hangar").classList.add("hidden");
+  }
+
+  function bindTransfer() {
+    const file = document.getElementById("hangar-file");
+    const status = document.getElementById("hangar-status");
+    const restore = document.getElementById("btn-restore-hangar");
+    document.getElementById("btn-export-hangar").addEventListener("click", () => {
+      GameUi.downloadJson("astra-hangar.json", Save.exportHangar());
+      if (transferText) return;
+      status.textContent = "Cópia preparada. Confira os downloads.";
+    });
+    document.getElementById("btn-import-hangar").addEventListener("click", () => file.click());
+    file.addEventListener("change", async () => {
+      const chosen = file.files[0];
+      if (!chosen) return;
+      const ticket = ++transferVersion;
+      transferText = "";
+      file.value = "";
+      restore.classList.add("hidden");
+      let text;
+      try {
+        if (chosen.size <= 32768) text = await chosen.text();
+      } catch {}
+      if (ticket !== transferVersion) return;
+      const src = Save.readHangar(text);
+      if (!src) {
+        status.textContent = "Cópia inválida ou incompatível. Nada foi alterado.";
+        return;
+      }
+      const c = src.career;
+      transferText = text;
+      status.textContent = `Cópia com ${c.credits} créditos e ${c.owned.length} pinturas. Substitui o saldo de ${Save.load().career.credits} créditos, as pinturas, a nave e as opções. Baixe uma cópia atual antes de confirmar.`;
+      restore.classList.remove("hidden");
+    });
+    restore.addEventListener("click", () => {
+      if (!transferText) return;
+      if (!Save.restoreHangar(transferText)) {
+        status.textContent = "Não foi possível gravar neste navegador. O hangar foi mantido.";
+        return;
+      }
+      transferText = "";
+      restore.classList.add("hidden");
+      fillForm();
+      apply(current());
+      status.textContent = "Hangar restaurado neste navegador.";
+    });
+  }
+
   function bind() {
     ensureBar();
     document.querySelectorAll("[data-layout]").forEach(bindDrag);
@@ -229,8 +288,12 @@ const Settings = (() => {
     apply(current());
     const form = document.getElementById("view-options");
     if (!form) return;
-    form.addEventListener("input", onChange);
-    form.addEventListener("change", onChange);
+    bindTransfer();
+    const changeOption = event => {
+      if (event.target?.type !== "file") onChange();
+    };
+    form.addEventListener("input", changeOption);
+    form.addEventListener("change", changeOption);
   }
 
   function pulse(ms) {
@@ -244,5 +307,5 @@ const Settings = (() => {
     if (current().vibrate && navigator.vibrate) navigator.vibrate(40);
   }
 
-  return { apply, bind, fillForm, reset, resetLayout, beginEdit, pulse, test };
+  return { apply, bind, fillForm, prepareTransfer, reset, resetLayout, beginEdit, pulse, test };
 })();

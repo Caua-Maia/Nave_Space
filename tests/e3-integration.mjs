@@ -143,6 +143,17 @@ async function section(name, fn) {
   }
 }
 
+// Cenário reproduzível da simulação longa de combate. Serve de alarme se a
+// regra de pontuação vigente recusar a nova escala. Executar só no banco local.
+await section("escala do combo", async () => {
+  const c = loadClient();
+  const run = await c.run('Cloud.startRun("lanca")');
+  if (!run) throw Error("start_run não abriu a partida da Lança");
+  age(run, 890);
+  const result = await c.run(`Cloud.submitRun(${JSON.stringify(run)}, { name: "Teste Combo", score: 828846, wave: 42, playSeconds: 890 })`);
+  check(result.ok === true, "escala do combo na onda 42, 890 s e 828846 pontos", result);
+});
+
 // ---------------------------------------------------------------- 1) fluxo do cliente real
 await section("fluxo do cliente", async () => {
   const c = loadClient();

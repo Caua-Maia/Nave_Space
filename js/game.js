@@ -81,7 +81,6 @@
   let comboSinceHit = 0;
   let hitStopLeft = 0;
   const COMBO_IDLE_GRACE = 3;
-  const COMBO_DECAY_MUL = 5.5;
   const HIT_STOP_BOSS_MS = 0.048;
   const HIT_STOP_BIG_MS = 0.043;
   let spawningEnabled = true;
@@ -94,14 +93,12 @@
   function clearFlash() {
     clearTimeout(flashTimer);
     els.flash.style.opacity = "0";
-    els.flash.style.transform = "";
   }
 
-  function showFlash(message, ms, comboPop = false) {
+  function showFlash(message, ms) {
     clearTimeout(flashTimer);
     els.flash.textContent = message;
     els.flash.style.opacity = "1";
-    els.flash.style.transform = comboPop ? "translateX(-50%) scale(1.15)" : "";
     flashTimer = setTimeout(clearFlash, ms);
   }
   // Eventos mínimos da aba, sem nome, identificador, armazenamento ou envio.
@@ -109,6 +106,30 @@
   function recordEvent(event, detail = {}) {
     if (sessionEvents.length >= 64) sessionEvents.shift();
     sessionEvents.push({ event, ...detail });
+  }
+
+  function beginBossStats(boss) {
+    const build = player?.build;
+    if (build) {
+      build.firstBoss ??= elapsed;
+      build.bossStart = elapsed;
+    }
+    recordEvent("boss_started", { boss, wave, mode, seconds: Math.floor(elapsed) });
+  }
+
+  function finishFlight(reason) {
+    const b = player.build;
+    if (!b) return;
+    const perMinute = n => elapsed > 0 ? Math.round(n * 60 / elapsed) : 0;
+    recordEvent("run_ended", {
+      ship: player.shipId, wave, seconds: Math.floor(elapsed), score, reason,
+      cause: reason === "death" ? player.lastDamageSource : null,
+      firstHitSeconds: b.firstHit == null ? null : Math.round(b.firstHit * 10) / 10,
+      kills: b.kills, bosses: b.bosses, pulses: b.pulses, bestCombo: b.bestCombo,
+      killsPerMinute: perMinute(b.kills), scorePerMinute: perMinute(score),
+      firstBossSeconds: b.firstBoss == null ? null : Math.floor(b.firstBoss),
+      upgrades: RunUpgrades.summary(b), rerolls: 2 - b.rerolls, skipped: b.skipped || 0,
+    });
   }
 
   function setDevStats(active) {
@@ -148,8 +169,8 @@
   }
 
   function multiplier() {
-    const step = comboKillsPerMult(player ? player.shipId : "lanca");
-    return 1 + Math.floor(combo / step);
+    const step = comboHitsPerMult(player ? player.shipId : "lanca");
+    return Math.min(5, 1 + Math.floor(combo / step));
   }
 
   function rumble(ms, mag) {
@@ -170,7 +191,9 @@
   }
 
   function burst(x, y, color, n, speed) {
-    for (let i = 0; i < n; i++) {
+    const limit = window.GameReducedMotion ? 120 : 420;
+    const count = Math.min(n, limit - particles.length);
+    for (let i = 0; i < count; i++) {
       particles.push(ParticlePool.obtain(x, y, color, speed));
     }
   }
@@ -327,6 +350,9 @@
       stageStartScore,
       combo,
       comboTime,
+      comboSinceHit,
+      comboGraceLeft,
+      comboWasLocked,
       wave,
       elapsed,
       bossPhase,
@@ -406,6 +432,9 @@
     stageStartScore = s.stageStartScore;
     combo = s.combo;
     comboTime = s.comboTime;
+    comboSinceHit = s.comboSinceHit || 0;
+    comboGraceLeft = s.comboGraceLeft || 0;
+    comboWasLocked = !!s.comboWasLocked;
     wave = s.wave;
     elapsed = s.elapsed;
     bossPhase = s.bossPhase;
@@ -518,12 +547,13 @@
   function dedupeLocalBoard(list) {
     const best = new Map();
     (list || []).forEach((row) => {
+      if (!row || typeof row !== "object") return;
       const name = String(row.name || "ANÔNIMO").slice(0, 16);
       const key = boardRowKey(row);
       const entry = {
         pilotId: row.pilotId || "",
         name,
-        score: row.score | 0,
+        score: Number.isSafeInteger(row.score) ? Math.max(0, row.score) : 0,
         extra: row.extra || "",
         shipId: row.shipId,
       };
@@ -638,7 +668,7 @@
       comboWasLocked = true;
       return;
     }
-    if (comboWasLocked && combo > 0) {
+    if (comboWasLocked) {
       comboTime = comboTimerMax();
       comboSinceHit = 0;
       comboWasLocked = false;
@@ -653,9 +683,11 @@
       comboTime = comboTimerMax();
       return;
     }
-    comboTime -= dt * COMBO_DECAY_MUL;
+    comboTime -= dt;
     if (comboTime <= 0) {
-      combo = Math.max(0, combo - 1);
+      // O excedente acima do ×5 conta no recorde, sem manter o bônus por minutos.
+      const excess = combo - 4 * comboHitsPerMult(player.shipId);
+      combo -= Math.max(1, Math.floor(excess / 8));
       comboSinceHit = COMBO_IDLE_GRACE;
       comboTime = combo > 0 ? comboTimerMax() * 0.4 : 0;
     }
@@ -711,7 +743,7 @@
     }
     const p = spawnEdge(w, h, 90);
     bosses.push(new Boss(p.x, p.y, kind));
-    recordEvent("boss_started", { boss: kind, wave, mode });
+    beginBossStats(kind);
     AudioFx.boss();
     rumble(220, 0.45);
     showFlash(bosses[0].name, 700);
@@ -961,6 +993,7 @@
   function openOptions() {
     optionsFrom = state === "pause" ? "pause" : "title";
     Settings.fillForm();
+    Settings.prepareTransfer(optionsFrom === "title");
     showView("options");
   }
 
@@ -992,7 +1025,7 @@
 
   function goMenu() {
     clearFlash();
-    if (mode === "survival" && state === "pause") recordEvent("run_ended", { wave, seconds: Math.floor(elapsed), reason: "menu" });
+    if (mode === "survival" && state === "pause") finishFlight("menu");
     recordEvent("menu_enter");
     setDevStats(false);
     hangupLink();
@@ -1116,15 +1149,23 @@
       els.overText.textContent = `Score ${score.toLocaleString("pt-BR")} · onda ${wave} · ${formatTime(elapsed)}`;
     }
     if (player.hp <= 0 && player.lastDamageSource) els.overText.textContent += ` · Causa: ${player.lastDamageSource}`;
+    els.btnFlightReport.classList.toggle("hidden", mode !== "survival");
+    els.overStats.textContent = "";
     els.overBuild.textContent = player.build ? RunUpgrades.summary(player.build) : "";
     els.overReward.textContent = "";
     if (mode === "survival") {
       recordEvent("player_died", { wave, cause: player.lastDamageSource });
-      recordEvent("run_ended", { wave, seconds: Math.floor(elapsed), score, reason: "death" });
-      const reward = Save.rewardFlight(wave, SurvivalMega.defeatedCount());
+      finishFlight("death");
+      const b = player.build;
+      const reward = Save.rewardFlight(wave, SurvivalMega.defeatedCount(), score, b.bestCombo);
+      const best = reward.previous.toLocaleString("pt-BR");
+      const record = score > reward.previous ? "Novo recorde! Anterior " + best : "Recorde local " + best;
+      els.overStats.textContent = record + " · Melhor série " + b.bestCombo + " · Abates " + b.kills + " · Chefes " + b.bosses;
       els.overReward.textContent = reward.earned
         ? `+${creditLabel(reward.earned)}${reward.bonus ? " · objetivo da onda 4 concluído" : ""} · saldo ${reward.credits}`
         : "Chegue à onda 2 para ganhar 1 crédito de pintura.";
+      els.overReward.textContent += " · " + reward.goal;
+      if (!Save.isPersistent()) els.overReward.textContent += " · Progresso só nesta aba";
     }
     if (els.btnSaveScore) els.btnSaveScore.classList.toggle("hidden", mode === "link" || likeDevLab());
     if (els.overNameRow) els.overNameRow.classList.toggle("hidden", mode === "link" || likeDevLab());
@@ -1175,28 +1216,36 @@
     }
   }
 
+  function registerComboHit() {
+    combo += 1;
+    if (player?.build) {
+      player.build.firstHit ??= elapsed;
+      player.build.bestCombo = Math.max(player.build.bestCombo, combo);
+    }
+    comboSinceHit = 0;
+    comboTime = comboTimerMax();
+  }
+
   function addScore(base, x, y, tags) {
     tags = tags || {};
-    if (tags.boss) recordEvent("boss_defeated", { boss: megaBoss?.profileId || bosses[0]?.kind, wave, mode });
+    const build = player?.build;
+    if (tags.enemy && build) build.kills++;
+    if (tags.boss) {
+      if (build) build.bosses++;
+      recordEvent("boss_defeated", {
+        boss: tags.kind || megaBoss?.profileId, wave, mode,
+        seconds: build?.bossStart == null ? null : Math.round(elapsed - build.bossStart),
+      });
+    }
     let pts = base;
     const sid = tags.shipId || (player && player.shipId) || "lanca";
     const perks = shipPerks(sid);
     if (tags.vital && perks.scoreVitalMul) pts *= perks.scoreVitalMul;
     if (tags.boss && perks.scoreBossMul) pts *= perks.scoreBossMul;
     if (tags.enemy && perks.scoreFarmMul) pts *= perks.scoreFarmMul;
-    const chainsCombo = !!(tags.enemy || tags.boss || tags.vital);
-    if (chainsCombo) {
-      combo += 1;
-      comboSinceHit = 0;
-      comboTime = comboTimerMax();
-    }
     const gained = Math.floor(pts * multiplier());
     score += gained;
     stageScore += gained;
-    if (chainsCombo && combo > 1 && combo % 5 === 0) {
-      AudioFx.combo();
-      showFlash(`${combo} EM SÉRIE · ×${multiplier()}`, 420, true);
-    }
     if (tags.starter) {
       powers.push(new PowerUp(x, y, "rapid"));
       return;
@@ -1204,6 +1253,12 @@
     const low = player && player.hp < player.maxHp * 0.62;
     if (low && Math.random() < 0.2) dropHeal(x, y);
     else if (Math.random() < 0.09) powers.push(new PowerUp(x, y, pick(["rapid", "shield", "multi"])));
+  }
+
+  const combatHooks = { burst, addScore, registerComboHit, onCoreDown: triggerMegaBossDefeat };
+
+  function damageEnemiesInPulse(ship, radius) {
+    GameCombat.pulse(GameBridge.k, ship, radius, combatHooks);
   }
 
   function maybeSpawnSurvivalBoss() {
@@ -1388,7 +1443,7 @@
         AudioFx.boss();
         rumble(200, 0.5);
         bossState = "FIGHT";
-        recordEvent("boss_started", { boss: survivalMegaTypeId, wave, mode });
+        beginBossStats(survivalMegaTypeId);
         megaBoss.introLerp = 1;
         megaBoss.y = megaBoss.targetAnchorY != null ? megaBoss.targetAnchorY : h * 0.22;
         if (typeof megaBoss.onFightStart === "function") megaBoss.onFightStart();
@@ -1438,71 +1493,15 @@
 
   function megaBossPlayerBulletHit(i, b) {
     if (!megaBoss || !megaBoss.alive || bossState !== "FIGHT" || !b.fromPlayer || b.ghost) return false;
-    if (typeof megaBoss.handlePlayerBullet === "function") {
-      const hit = megaBoss.handlePlayerBullet(b, {
-        burst,
-        addScore,
-        onCoreDown: triggerMegaBossDefeat,
-      });
-      if (hit) {
-        cutBullet(i);
-        return true;
-      }
-    } else {
-      const vitalRad = (spot) =>
-        typeof megaBoss.vitalHitRadius === "function" ? megaBoss.vitalHitRadius(spot) : (spot.r || 18) + 16;
-      const spots = megaBoss.weakSpots || [];
-      for (let s = spots.length - 1; s >= 0; s--) {
-        const spot = spots[s];
-        if (!spot || !spot.alive) continue;
-        const pos = megaBoss.getWeakSpotWorldPos(spot);
-        const vr = vitalRad(spot);
-        if (!circleHitsBullet(b, pos.x, pos.y, vr)) continue;
-        cutBullet(i);
-        if (!vitalAcceptsHit(spot)) return true;
-        markVitalHit(spot);
-        const dmg = megaBulletDamage(b);
-        applyVitalHp(spot, dmg);
-        burst(pos.x, pos.y, "#ffcc00", 8, 200);
-        AudioFx.impact();
-        if (spot.hp <= 0) {
-          spot.alive = false;
-          burst(pos.x, pos.y, "#ff3366", 18, 260);
-          AudioFx.explode(2);
-          addScore(500, pos.x, pos.y, { vital: true, shipId: b.shipId });
-        }
-        return true;
-      }
-      const hullR =
-        typeof megaBoss.bulletHullRadius === "function" ? megaBoss.bulletHullRadius() : megaBoss.r;
-      if (dist2(b, megaBoss) < (b.r + hullR) * (b.r + hullR)) {
-        cutBullet(i);
-        const survivalCore =
-          megaBoss.survivalMode && typeof SurvivalMega !== "undefined" && !SurvivalMega.coreOpen(megaBoss);
-        if (megaBoss.shieldActive || survivalCore) {
-          burst(b.x, b.y, "#00f0ff", 5, 220);
-          AudioFx.shieldDeflect();
-        } else {
-          const dmg = megaBulletDamage(b);
-          megaBoss.coreHp -= dmg;
-          burst(b.x, b.y, "#ff0055", 6, 200);
-          AudioFx.impact();
-          if (megaBoss.coreHp <= 0) {
-            megaBoss.coreHp = 0;
-            triggerMegaBossDefeat();
-          }
-        }
-        return true;
-      }
+    if (GameCombat.megaBullet(megaBoss, b, combatHooks)) {
+      cutBullet(i);
+      return true;
     }
     for (let d = bossDrones.length - 1; d >= 0; d--) {
       const dr = bossDrones[d];
       if (circleHitsBullet(b, dr.x, dr.y, dr.r)) {
+        GameCombat.hitDrone(bossDrones, d, b, combatHooks);
         cutBullet(i);
-        const dmg = Math.max(1, Math.round(b.dmg || 16));
-        dr.hp -= dmg;
-        burst(dr.x, dr.y, dr.color, 5, 160);
-        if (dr.hp <= 0) bossDrones.splice(d, 1);
         return true;
       }
     }
@@ -2056,6 +2055,7 @@
     ship.lastDamageSource = source || "Impacto";
     if (local && ship.shipId === "bastiao" && combo > 0 && perks.comboGuardCd && ship.comboGuardReady <= 0) {
       ship.comboGuardReady = perks.comboGuardCd;
+      comboSinceHit = 0;
       comboTime = comboTimerMax();
     }
     burst(ship.x, ship.y, "#ff536b", 10, 190);
@@ -2131,10 +2131,14 @@
   function resolveUpgrade(index) {
     if (state !== "upgrade") return;
     const upgrade = player.build.choices[index];
+    const options = player.build.choices.map(u => u.id).join(",");
     if (!RunUpgrades.choose(player, index)) return;
     if (upgrade) {
-      recordEvent("upgrade_selected", { wave, upgrade: upgrade.id });
+      recordEvent("upgrade_selected", { wave, upgrade: upgrade.id, options });
       AudioFx.phase();
+    } else {
+      player.build.skipped = (player.build.skipped || 0) + 1;
+      recordEvent("upgrade_skipped", { wave, options });
     }
     state = "play";
     hideOverlay();
@@ -2190,11 +2194,13 @@
       }
     }
     updateCombo(dt);
+    const multiplierBefore = multiplier();
     tickSurvivalShipPerks(dt);
 
     handleDebugMegaKeys(input);
 
     player.update(dt, input, w, h);
+    if (player.build && (input.move.x || input.move.y)) player.build.moved = true;
     if (typeof EasterEggStars !== "undefined") {
       EasterEggStars.update(dt, { likeSurvival, wave, player, w, h });
     }
@@ -2206,7 +2212,9 @@
     }
     emillyWasOn = love;
     const shot = tryShoot(input);
-    if (player.build) RunUpgrades.tick(player, dt, input.pulsePressed, bullets, blastRings);
+    if (player.build) {
+      RunUpgrades.tick(player, dt, input.pulsePressed, bullets, blastRings, damageEnemiesInPulse);
+    }
     if (mode === "link") {
       easeRemote(dt);
       linkAcc += dt;
@@ -2234,12 +2242,11 @@
           (b) => BulletPool.release(b)
         );
         powers = powers.filter((p) => p.life > 0);
-        shake *= 0.88;
+        shake *= Math.pow(0.88, dt * 60);
         if (player.hp <= 0) {
           Net.send({ t: "down" });
           gameOver();
         }
-        hud();
         return;
       }
     }
@@ -2274,14 +2281,14 @@
     pruneLive(powers, (p) => p.life > 0);
 
     const contacts = collide();
-    shake *= 0.88;
+    if (multiplier() > multiplierBefore) AudioFx.combo();
+    shake *= Math.pow(0.88, dt * 60);
     if (player.hp <= 0 || (linkHost() && remote && remote.hp <= 0)) {
       if (mode === "link") Net.send({ t: "down" });
       gameOver();
     } else if (player.build && previousWave !== wave && RunUpgrades.onWave(player, wave)) {
       openUpgrade();
     }
-    hud();
     return contacts;
   }
 
@@ -2379,7 +2386,7 @@
       return;
     }
     const rawMs = last ? t - last : 0;
-    const dt = rawMs > 0 ? Math.min(1 / 30, rawMs / 1000) : 1 / 60;
+    const dt = rawMs > 0 ? Math.min(0.1, rawMs / 1000) : 1 / 60;
     last = t;
     if (hitStopLeft > 0) {
       hitStopLeft = Math.max(0, hitStopLeft - dt);
@@ -2387,10 +2394,16 @@
       draw();
       return;
     }
-    const input = Input.snapshot();
     if (state === "menu" && els.menuPad) els.menuPad.textContent = Input.status();
-    const contacts = update(dt, input);
-    if (devStats && state === "play") measureDevFrame(rawMs, contacts || 0);
+    // Recupera quadros lentos sem repetir bordas de entrada nem avançar telas pausadas.
+    const steps = state === "play" ? Math.ceil(dt * 30) : 1;
+    let contacts = 0;
+    for (let i = 0; i < steps; i++) {
+      contacts += update(dt / steps, Input.snapshot()) || 0;
+      if (state !== "play" || hitStopLeft > 0) break;
+    }
+    if (state === "play" || state === "upgrade") hud();
+    if (devStats && state === "play") measureDevFrame(rawMs, contacts);
     draw();
     if (loopFrozen()) {
       cancelAnimationFrame(rafId);
@@ -2498,9 +2511,10 @@
       (c.bestWave < 4 ? " Bônus de 2 na primeira vez que chegar à onda 4." : "");
     els.paints.innerHTML = Save.paints.map(p => {
       const owned = c.owned.includes(p.id);
-      const label = c.paint === p.id ? "✓ " + p.name : owned ? p.name : `Comprar ${p.name} · ${p.cost}`;
+      const label = c.paint === p.id ? "✓ " + p.name : owned ? p.name
+        : p.hits ? p.name + " · série " + c.bestCombo + "/" + p.hits : `Comprar ${p.name} · ${p.cost}`;
       return `<button type="button" style="--paint:${p.color || "#d3ecff"}" data-paint="${p.id}"
-        aria-pressed="${c.paint === p.id}" ${!owned && c.credits < p.cost ? "disabled" : ""}>${label}</button>`;
+        aria-pressed="${c.paint === p.id}" ${!owned && (p.hits || c.credits < p.cost) ? "disabled" : ""}>${label}</button>`;
     }).join("");
   }
 
@@ -2711,6 +2725,13 @@
         }
       });
     });
+    listen(els.btnFlightReport, "click", () => {
+      if (mode !== "survival" || state !== "dead") return;
+      const start = sessionEvents.map(e => e.event).lastIndexOf("run_started");
+      const events = sessionEvents.slice(Math.max(0, start));
+      const report = { version: 1, scoreRules: 2, partial: start < 0, events };
+      GameUi.downloadJson("astra-voo.json", JSON.stringify(report, null, 2));
+    });
     listen(els.btnRetry, "click", () => {
       if (mode === "story") startStoryStage(stageId);
       else if (likeDevLab()) startDevLab();
@@ -2787,6 +2808,7 @@
       getBullets: () => bullets,
       getRocks: () => rocks,
       getEnemies: () => enemies,
+      getParticleCount: () => particles.length,
       getBosses: () => bosses,
       getPowers: () => powers,
       getBossDrones: () => bossDrones,
@@ -2812,6 +2834,12 @@
       getDiffTier: () => diffTier,
       getCombo: () => combo,
       getComboSinceHit: () => comboSinceHit,
+      comboFill: () => {
+        if (!combo) return 0;
+        if (comboLocked()) return 1;
+        const remaining = Math.max(0, COMBO_IDLE_GRACE - comboSinceHit) + comboTime;
+        return Math.min(1, remaining / (COMBO_IDLE_GRACE + comboTimerMax()));
+      },
       getSpawningEnabled: () => spawningEnabled,
       getSpawnRock: () => spawnRock,
       setSpawnRock: (v) => {
@@ -2889,6 +2917,7 @@
       resolveSpentDrones,
       grantPower,
       addScore,
+      registerComboHit,
       cutBullet,
       releaseEnemyAt,
       completeStage,

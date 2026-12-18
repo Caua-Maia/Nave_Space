@@ -10,12 +10,6 @@ const BossFSM = {
   DEFEATED: "DEFEATED",
 };
 
-const MEGA_SHIP_DMG_MUL = {
-  lanca: 1,
-  dardo: 1,
-  bastiao: 1,
-};
-
 const TITAN_STAGGER = 1.5;
 const TITAN_TELEGRAPH = 0.8;
 const TITAN_BEAM_LOCK = 0.45;
@@ -228,14 +222,6 @@ class MegaBoss {
   noteAggro(owner, dmg) {
     if (owner === 1 || owner === "guest") this.aggroGuest += dmg;
     else this.aggroHost += dmg;
-  }
-
-  scaledDamage(bullet) {
-    if (typeof megaBulletDamage === "function") return megaBulletDamage(bullet);
-    const raw = Math.max(1, bullet.dmg || 16);
-    const id = bullet.shipId || "lanca";
-    const mul = MEGA_SHIP_DMG_MUL[id] != null ? MEGA_SHIP_DMG_MUL[id] : 1;
-    return Math.max(1, Math.round(raw * mul));
   }
 
   updateIntro(dt, w, h, player) {
@@ -483,63 +469,7 @@ class MegaBoss {
    * um sub-núcleo acabou de cair (stagger) ou o escudo já quebrou.
    */
   handlePlayerBullet(b, hooks) {
-    if (!this.alive || !b || !b.fromPlayer) return false;
-    const dmg = this.scaledDamage(b);
-    for (let i = this.subCores.length - 1; i >= 0; i--) {
-      const spot = this.subCores[i];
-      if (!spot.alive) continue;
-      const pos = this.getWeakSpotWorldPos(spot);
-      const vr = this.vitalHitRadius(spot);
-      if (!circleHitsBullet(b, pos.x, pos.y, vr)) continue;
-      if (!vitalAcceptsHit(spot)) return true;
-      markVitalHit(spot);
-      applyVitalHp(spot, dmg);
-      this.noteAggro(b.owner, dmg);
-      hooks.burst(pos.x, pos.y, "#ffcc00", 8, 200);
-      AudioFx.impact();
-      if (spot.hp <= 0) {
-        this.destroySubCore(spot, pos, hooks, b.shipId);
-      }
-      return true;
-    }
-
-    const hullR = this.bulletHullRadius();
-    if (dist2(b, this) >= (b.r + hullR) * (b.r + hullR)) return false;
-
-    const front = this.isFrontalImpact(b);
-    if (this.hullBlocksShot() && front) {
-      hooks.burst(b.x, b.y, "#00f0ff", 5, 220);
-      AudioFx.shieldDeflect();
-      return true;
-    }
-    if (this.hullBlocksShot() && !this.coreExposed) {
-      hooks.burst(b.x, b.y, "#00f0ff", 5, 220);
-      AudioFx.shieldDeflect();
-      return true;
-    }
-
-    this.coreHp -= dmg;
-    this.hpCurrent = this.coreHp;
-    this.noteAggro(b.owner, dmg);
-    hooks.burst(b.x, b.y, "#ff0055", 6, 200);
-    AudioFx.impact();
-    if (this.hpCurrent <= 0) {
-      this.hpCurrent = 0;
-      this.coreHp = 0;
-      this.setFsm(BossFSM.DEFEATED);
-      hooks.onCoreDown();
-    } else {
-      this.maybeEnterDesperation();
-    }
-    return true;
-  }
-
-  isFrontalImpact(b) {
-    const fx = Math.cos(this.angle);
-    const fy = Math.sin(this.angle);
-    const ix = b.x - this.x;
-    const iy = b.y - this.y;
-    return ix * fx + iy * fy > 0;
+    return GameCombat.megaBullet(this, b, hooks);
   }
 
   destroySubCore(spot, pos, hooks, shipId) {

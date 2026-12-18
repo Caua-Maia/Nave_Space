@@ -1284,7 +1284,7 @@ if (typeof EnemyPool !== "undefined" && EnemyPool.warm) EnemyPool.warm(64);
 const SHIP_PERKS = {
   lanca: {
     comboTimerExtra: 0.5,
-    comboKillsPerMult: 3,
+    comboHitsPerMult: 3,
     scoreVitalMul: 1.15,
     scoreBossMul: 1.12,
     scoreFarmMul: 1.06,
@@ -1301,6 +1301,7 @@ const SHIP_PERKS = {
     scoreSurvivalPoints: 38,
   },
   dardo: {
+    comboHitsPerMult: 6,
     incomingDmgMul: 1.5,
     scoreFarmMul: 1.1,
     rapidGapScale: 0.82,
@@ -1311,9 +1312,9 @@ function shipPerks(shipId) {
   return SHIP_PERKS[shipId] || {};
 }
 
-function comboKillsPerMult(shipId) {
+function comboHitsPerMult(shipId) {
   const p = shipPerks(shipId);
-  return p.comboKillsPerMult > 0 ? p.comboKillsPerMult : 4;
+  return p.comboHitsPerMult > 0 ? p.comboHitsPerMult : 4;
 }
 
 function megaBulletDamage(bullet) {

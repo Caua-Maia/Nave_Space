@@ -11,18 +11,13 @@ const GameCollide = (() => {
     const megaBoss = c.getMegaBoss();
     const bossState = c.getBossState();
     const bossDrones = c.getBossDrones();
-    const mode = c.getMode();
-    const stageId = c.getStageId();
-    const bossPhase = c.getBossPhase();
     const { rockMax } = c.caps();
-    const HIT_STOP_BIG_MS = c.HIT_STOP_BIG_MS;
-    const HIT_STOP_BOSS_MS = c.HIT_STOP_BOSS_MS;
     let contacts = 0;
     const bodyShips = c.linkHost() && remote ? [player, remote] : [player];
 
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
-      if (b.ghost) continue;
+      if (b.ghost || b.life <= 0) continue;
       if (!b.fromPlayer) {
         for (let s = 0; s < bodyShips.length; s++) {
           const ship = bodyShips[s];
@@ -78,23 +73,8 @@ const GameCollide = (() => {
         if (circleHitsBullet(b, en.x, en.y, hitRadius(en))) {
           if (b.lancaIgnoreT > 0 && b.lancaIgnoreNid === en.nid) continue;
           contacts++;
-          const bd = b.dmg || 16;
           const chainNow = b.shipId === "lanca" && b.lancaFromShip && !b.lancaDuplicated;
-          en.hp -= bd / 16;
-          if (en.hp > 0) AudioFx.impact();
-          c.burst(b.x, b.y, "#ff4d9a", 5, 160);
-          if (en.hp <= 0) {
-            AudioFx.explode(2);
-            const big = (en.score || 0) >= 220 || en.type === "block" || en.type === "orbit";
-            c.addScore(en.score || 120, en.x, en.y, { enemy: true, shipId: b.shipId });
-            c.releaseEnemyAt(e);
-            c.burst(en.x, en.y, "#c084fc", 16, 240);
-            c.rumble(40, 0.2);
-            if (big) {
-              c.bumpShake(6);
-              c.bumpHitStop(HIT_STOP_BIG_MS);
-            }
-          }
+          GameCombat.hitEnemy(c, e, b);
           if (chainNow) {
             c.lancaDuplicateOnHit(b, en);
             hit = true;
@@ -114,22 +94,7 @@ const GameCollide = (() => {
         const boss = bosses[k];
         if (circleHitsBullet(b, boss.x, boss.y, hitRadius(boss))) {
           contacts++;
-          const bd = b.dmg || 16;
-          boss.hp = Math.max(0, boss.hp - bd / 16);
-          if (boss.hp > 0) AudioFx.impact();
-          c.burst(b.x, b.y, boss.color, 8, 160);
-          if (boss.hp <= 0) {
-            AudioFx.explode(4);
-            c.addScore(boss.score, boss.x, boss.y, { boss: true, shipId: b.shipId });
-            c.dropHeal(boss.x, boss.y);
-            c.burst(boss.x, boss.y, boss.color, 28, 280);
-            c.rumble(200, 0.7);
-            c.bumpShake(12);
-            c.bumpHitStop(HIT_STOP_BOSS_MS);
-            bosses.splice(k, 1);
-            if (!bosses.length && typeof c.restoreAddsAfterClassicBoss === "function") c.restoreAddsAfterClassicBoss();
-            if (mode === "story" && (Story.get(stageId).type === "boss" || bossPhase)) c.completeStage();
-          }
+          GameCombat.hitBoss(c, k, b);
           c.cutBullet(i);
           break;
         }

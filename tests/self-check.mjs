@@ -169,6 +169,7 @@ function makeContext() {
 const VM_FILES = [
   "js/entities.js",
   "js/save.js",
+  "js/game/game-combat.js",
   "js/megaboss/megaboss-titan.js",
   "js/megaboss/megaboss-survival.js",
   "js/megaboss/megaboss-prisma.js",
@@ -250,7 +251,33 @@ try {
   const migrated = JSON.parse(old.ls.getItem(v3));
   assert.equal(migrated.name, "Ana");
   assert.equal(migrated.story.nextStage, 4);
-  assert.equal(migrated.survivalBoard[0].score, 921);
+  assert.equal(migrated.previousBoard[0].score, 921);
+  assert.equal(migrated.survivalBoard.length, 0);
+  old.save.pushBoard("survival", { score: 50 });
+  assert.equal(old.save.load().survivalBoard[0].score, 50);
+  assert.equal(old.save.load().previousBoard[0].score, 921);
+  const exported = JSON.parse(old.save.exportHangar());
+  assert.doesNotMatch(JSON.stringify(exported), /pilotId|survivalBoard|previousBoard|bestScore|Ana/);
+  const target = loadFixture({});
+  const targetId = target.data.pilotId;
+  target.save.rewardFlight(2, 0, 4000, 0);
+  Object.assign(exported, { pilotId: old.data.pilotId, name: "Injetado", survivalBoard: [{ score: 987 }] });
+  exported.career.bestScore = 12345678;
+  exported.career.credits = -3;
+  assert.equal(target.save.restoreHangar(JSON.stringify(exported)), false);
+  assert.equal(target.save.load().career.credits, 1);
+  exported.career.credits = 3;
+  assert.ok(target.save.restoreHangar(JSON.stringify(exported)));
+  assert.equal(target.save.load().career.credits, 3);
+  assert.equal(target.save.load().pilotId, targetId);
+  assert.equal(target.save.load().name, "");
+  assert.equal(target.save.load().career.bestScore, 4000);
+  assert.equal(target.save.load().survivalBoard.length, 0);
+  assert.ok(!target.save.restoreHangar("x".repeat(32769)));
+  target.ls.setItem = () => { throw Error("Sem espaço"); };
+  exported.career.credits = 8;
+  assert.equal(target.save.restoreHangar(JSON.stringify(exported)), false);
+  assert.equal(target.save.load().career.credits, 3);
   const newer = loadFixture({ [v1]: legacy, [v2]: recent });
   assert.equal(newer.ls.getItem(v2), recent);
   const reloaded = loadFixture({ [v3]: newer.ls.getItem(v3) }).data;
@@ -1456,9 +1483,13 @@ if (process.env.SELF_CHECK_CHILD !== "1") {
     tmp = mkdtempSync(join(tmpdir(), "nave-t13-"));
     cpSync(root, tmp, { recursive: true, filter: (src) => {
       const rel = src.slice(root.length);
-      return !/[\\/](\.git|\.playwright-mcp|node_modules|mobile|media|_site)([\\/]|$)/.test(rel) &&
+      return !/[\\/](\.git|\.playwright-mcp|node_modules|mobile|media|_site|_preview)([\\/]|$)/.test(rel) &&
         !/(\.zip|\.local\.js)$/.test(rel);
     } });
+    // Simula uma edição posterior ao CACHE atual mesmo durante a preparação de uma versão.
+    const fixture = JSON.parse(readText("tests/asset-versions.json"));
+    fixture.cache = Number(readText("sw.js").match(/const CACHE = "[^"]*?v(\d+)"/)[1]);
+    writeFileSync(join(tmp, "tests", "asset-versions.json"), JSON.stringify(fixture));
     const target = "js/main.js";
     writeFileSync(join(tmp, target), readText(target) + "\n// mutação do teste T13\n");
     const html = readText("index.html").replace(/(src="js\/main\.js\?v=)(\d+)/, (m0, a, v) => a + (+v + 1));
@@ -1878,7 +1909,7 @@ try {
     const id = await vm.runInContext('Cloud.startRun("dardo")', ctx);
     const call = fake.st.starts[0];
     if (id !== RUN) problems.push("startRun devolveu " + id);
-    if (!call || JSON.stringify(call.body) !== JSON.stringify({ p_ship: "dardo", p_client: "web-e3" })) problems.push("start_run com corpo " + JSON.stringify(call && call.body));
+    if (!call || JSON.stringify(call.body) !== JSON.stringify({ p_ship: "dardo", p_client: "web-e3-score2" })) problems.push("start_run com corpo " + JSON.stringify(call && call.body));
     if (!call || call.auth !== "Bearer AT1") problems.push("start_run sem o Bearer do usuário");
     const fakeRl = fakeSupabase({ startFail: "rate_limit" });
     const c2 = cloudContext(fakeRl.handler).ctx;
@@ -1945,6 +1976,19 @@ try {
       const rejected = await vm.runInContext("Cloud.flushPending()", ctx);
       if (fake.st.submits.length !== 2 || rejected[0]?.reason !== "input_invalid") problems.push("reenvio de registro corrompido");
     }
+  }
+  {
+    const fake = fakeSupabase({ submitPlan: ["network", "network", { ok: true }] });
+    const { ctx } = cloudContext(fake.handler);
+    const cloud = vm.runInContext("Cloud", ctx);
+    await cloud.submitRun(RUN, { name: "Ana", score: 9150, wave: 2, playSeconds: 32 });
+    const saved = ctx.localStorage.getItem("nave-cloud-pending-v1");
+    await Promise.all([cloud.flushPending(), cloud.flushPending()]);
+    if (!saved || ctx.localStorage.getItem("nave-cloud-pending-v1") !== saved || fake.st.submits.length !== 2)
+      problems.push("a segunda falha de rede perdeu ou duplicou o envio");
+    const result = await cloud.flushPending();
+    if (!result[0]?.ok || ctx.localStorage.getItem("nave-cloud-pending-v1") || fake.st.submits.length !== 3)
+      problems.push("o resultado deveria ser entregue após recuperar a conexão");
   }
   // leaderboard por RPC: pilot_tag/verified prontos do servidor
   {
@@ -2940,12 +2984,12 @@ try {
 try {
   const problems = [];
   const src = readText("js/game.js");
-  const collide = readText("js/game/game-collide.js");
+  const combat = readText("js/game/game-combat.js");
   if (!/function spawnBoss\(kind\)[\s\S]*?likeSurvival\(\)[\s\S]*?spawningEnabled = false/.test(src)) {
     problems.push("spawnBoss no Survival deveria desligar o spawn e limpar o campo");
   }
   if (!/function restoreAddsAfterClassicBoss/.test(src)) problems.push("falta restoreAddsAfterClassicBoss");
-  if (!/restoreAddsAfterClassicBoss\(\)/.test(collide)) {
+  if (!/restoreAddsAfterClassicBoss\(\)/.test(combat)) {
     problems.push("a morte do último chefe clássico deveria chamar restoreAddsAfterClassicBoss");
   }
   if (problems.length) problems.forEach((m) => fail("E4-F2 campo clássico: " + m));
@@ -3584,7 +3628,8 @@ try {
   assert.equal(ship.bulletDmg, 15);
   assert.equal(ship.maxSpeed, 340 * 1.24);
   assert.equal(ship.shield, 5);
-  assert.equal(ship.hp, 45);
+  assert.ok(Object.values(b.levels).every(n => n === 2));
+  assert.equal(ship.hp, 70); // Autorreparo agora também aparece nas duas últimas opções.
   const shots = k.getBullets();
   const bullet = g.k("spawnPooledBullet");
   const near = bullet(shots, ship.x + 120, ship.y, 0, 0, false, "#ff0", 1);
@@ -3593,6 +3638,7 @@ try {
   g.key("KeyQ", false);
   g.frames(1);
   assert.ok(!shots.includes(near) && shots.includes(far));
+  assert.equal(shots.filter(shot => shot.fromPlayer).length, 20);
   assert.equal(b.pulseLeft, 5);
   b.shots = 3;
   const burst = [];
@@ -3624,7 +3670,7 @@ try {
   g.key("KeyQ", false);
   assert.equal(k.getBullets().length, 10);
   assert.ok(k.getBullets().every(s => s.fromPlayer && s.dmg === 16));
-  for (let i = 0; i < 3; i++) k.addScore(10, 100, 100, { enemy: true });
+  for (let i = 0; i < 3; i++) k.registerComboHit();
   b.shots = 3;
   b.levels.crit = 1;
   g.key("Space", true);
@@ -3717,6 +3763,128 @@ try {
   ok("Progresso local: bônus único, compra sem duplicação, pintura sem vantagem e eventos sem identificação");
 } catch (err) {
   fail("Progresso local: " + err.stack);
+}
+
+try {
+  for (const [id, step] of [["lanca", 3], ["bastiao", 4], ["dardo", 6]]) {
+    const g = soloFlight(id);
+    const k = g.k("k");
+    const { Bullet, GameCollide, Save } = g.k("({ Bullet, GameCollide, Save })");
+    const ship = k.getPlayer();
+    const target = { x: 150, y: 120, r: 10, hp: 2, score: 100 };
+    k.getEnemies().push(target);
+    for (let i = 1; i <= 2; i++) {
+      k.getBullets().push(new Bullet(150, 120, 0, 0, true, "#fff", 16));
+      GameCollide.run();
+      assert.equal(k.getCombo(), i, id + " deve contar tanto acerto quanto abate uma vez");
+      assert.equal(ship.build.kills, i - 1);
+      assert.equal(k.getScore() > 0, i === 2);
+    }
+    k.addScore(100, 10, 10, {});
+    assert.equal(k.getCombo(), 2);
+    k.spawnBoss("mini_rock");
+    const boss = k.getBosses()[0];
+    Object.assign(boss, { x: 180, y: 110, hp: 30 });
+    for (let i = 3; i <= 26; i++) {
+      k.getBullets().push(new Bullet(180, 110, 0, 0, true, "#fff", 16));
+      GameCollide.run();
+      assert.equal(k.getCombo(), i);
+      assert.equal(k.multiplier(), Math.min(5, 1 + Math.floor(i / step)));
+    }
+    boss.hp = 1;
+    k.getBullets().push(new Bullet(180, 110, 0, 0, true, "#fff", 16));
+    GameCollide.run();
+    assert.equal(ship.build.bosses, 1);
+    assert.equal(k.getCombo(), 27);
+    assert.equal(k.getSpawningEnabled(), true);
+    assert.equal(Save.equipPaint("solar"), false);
+    k.gameOver();
+    assert.equal(Save.load().career.bestCombo, 27);
+    assert.equal(Save.load().career.bestScore, k.getScore());
+    assert.equal(Save.equipPaint("solar"), true);
+    const stats = k.getEvents().find(e => e.event === "run_ended");
+    assert.equal(stats.ship, id);
+    assert.equal(stats.bestCombo, 27);
+    assert.equal(stats.bosses, 1);
+    g.click("btn-retry");
+    assert.equal(k.getCombo(), 0);
+    assert.equal(k.getPlayer().build.bestCombo, 0);
+  }
+  ok("Combo real nas três naves, abate único, chefes, limite, desafio Solar e reinício");
+} catch (err) {
+  fail("Combo por acerto: " + err.stack);
+}
+
+try {
+  for (const fps of [15, 30, 60, 120]) {
+    const g = soloFlight("dardo");
+    const k = g.k("k");
+    g.frames(1, fps);
+    for (let i = 0; i < 6; i++) k.registerComboHit();
+    const initial = k.getElapsed();
+    g.frames(4 * fps, fps);
+    assert.ok(Math.abs(k.getElapsed() - initial - 4) < .01);
+    assert.equal(k.getCombo(), 6);
+    assert.ok(k.comboFill() > 0 && k.comboFill() < .3);
+    g.frames(Math.round(1.4 * fps), fps);
+    assert.equal(k.getCombo(), 5);
+    g.frames(fps, fps);
+    assert.equal(k.getCombo(), 4);
+    k.registerComboHit();
+    assert.equal(k.comboFill(), 1);
+    for (let hit = 0; hit < 95; hit++) k.registerComboHit();
+    g.frames(Math.round(5.4 * fps), fps);
+    assert.ok(k.getCombo() >= 90 && k.getCombo() < 100, "a série alta deve cair por partes");
+    assert.equal(k.multiplier(), 5);
+    k.burst(40, 40, "#fff", 1000, 1);
+    assert.equal(k.getParticleCount(), 420);
+  }
+  ok("Relógio e queda gradual da série a 15/30/60/120 FPS");
+} catch (err) {
+  fail("Relógio do combo: " + err.stack);
+}
+
+try {
+  const g = soloFlight("lanca");
+  const k = g.k("k");
+  const ship = k.getPlayer();
+  const { GameCombat, RunUpgrades } = g.k("({GameCombat, RunUpgrades})");
+  const target = (dx, hp) => ({ x: ship.x + dx, y: ship.y, hp, r: 10, score: 100 });
+  k.getEnemies().push(target(130, 1), target(131, 1), target(80, .25));
+  k.getBosses().push(target(110, 20));
+  const fire = () => RunUpgrades.tick(ship, 0, true, [], [], (p, radius) => GameCombat.pulse(k, p, radius));
+  fire();
+  fire();
+  assert.equal(ship.build.pulses, 1);
+  assert.equal(ship.build.kills, 1);
+  assert.equal(k.getCombo(), 3);
+  assert.equal(k.getEnemies().length, 2);
+  assert.equal(k.getEnemies()[0].hp, .75);
+  assert.equal(k.getEnemies()[1].hp, 1);
+  assert.equal(k.getBosses()[0].hp, 19.75);
+  assert.equal(k.getScore(), 106); // O abate foi o 1º acerto do pulso, antes do multiplicador.
+  assert.equal(k.multiplier(), 2);
+  const spot = { ...target(80, 4), alive: true, hitIframes: 1 };
+  const mega = { ...target(80, 10), alive: true, coreHp: 100, weakSpots: [spot],
+    getWeakSpotWorldPos: s => s, hullBlocksShot: () => spot.alive };
+  const drones = [target(85, 4), target(180, 4)];
+  const c = { getEnemies: () => [], getBosses: () => [], getMegaBoss: () => mega,
+    getBossState: () => "FIGHT", getBossDrones: () => drones };
+  GameCombat.pulse(c, ship, 120, k);
+  assert.equal(drones.length, 1);
+  assert.equal(spot.hp, 4);
+  assert.equal(k.getCombo(), 4);
+  spot.hitIframes = 0;
+  GameCombat.pulse(c, ship, 120, k);
+  assert.equal(spot.alive, false);
+  assert.equal(mega.coreHp, 100);
+  assert.equal(k.getCombo(), 5);
+  GameCombat.pulse(c, ship, 120, k);
+  assert.equal(mega.coreHp, 96);
+  assert.equal(k.getCombo(), 6);
+  ok("Pulso na borda, fora do raio, recarga, pontuação, drones, i-frames e núcleo protegido");
+} catch (err) {
+  fail("Pulso e dano: " + err.stack);
 }
 
 if (process.env.ASTRA_LONG === "1" && process.env.SELF_CHECK_CHILD !== "1") {

@@ -93,7 +93,7 @@ const GameHud = (() => {
     const spots = boss.weakSpots;
     let alive = 0;
     for (const spot of spots) if (spot.alive) alive++;
-    return `F${ph} · DESTRUA OS ${targets} · ${alive}/${spots.length}`;
+    return `ESCUDO ATIVO · DESTRUA ${targets} ${alive}/${spots.length}`;
   }
 
   function paint() {
@@ -116,17 +116,25 @@ const GameHud = (() => {
   const pendingDevFight = c.getPendingDevFight();
   const survivalMegaTypeId = c.getSurvivalMegaTypeId();
 
-    e.score.textContent = score.toLocaleString("pt-BR");
+    const points = score.toLocaleString("pt-BR");
+    if (e.score.textContent !== points) e.score.textContent = points;
     const decaying = combo > 0 && comboSinceHit > c.COMBO_IDLE_GRACE && !c.comboLocked();
-    e.combo.textContent =
-      `x${c.multiplier()}` + (combo > 1 ? `  (${combo})` : "") + (decaying ? " ▾" : "");
+    const hits = combo + (combo === 1 ? " ACERTO" : " ACERTOS");
+    if (e.comboHits.textContent !== hits) e.comboHits.textContent = hits;
+    const mult = c.multiplier();
+    if (e.combo.textContent !== "×" + mult) {
+      e.combo.textContent = "×" + mult;
+      e.combo.classList.toggle("combo-peak", mult === 5);
+    }
+    e.combo.style.backgroundSize = Math.round(c.comboFill() * 100) + "% 3px";
     if (e.combo && e.combo.parentElement) {
       e.combo.parentElement.classList.toggle("combo-decay", decaying);
     }
     e.hp.style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
     if (e.hpNum) e.hpNum.textContent = `${Math.max(0, Math.ceil(player.hp))}`;
     if (e.shipName) e.shipName.textContent = player.shipName || "LANÇA";
-    e.time.textContent = GameUi.formatTime(elapsed);
+    const time = GameUi.formatTime(elapsed);
+    if (e.time.textContent !== time) e.time.textContent = time;
     e.pulse.classList.toggle("hidden", !player.build);
     if (player.build) {
       const left = Math.ceil(player.build.pulseLeft);
@@ -179,11 +187,13 @@ const GameHud = (() => {
         if (eggObj) e.objective.textContent = eggObj;
         else if (bosses.length) e.objective.textContent = `DERROTE ${bosses[0].name}`;
         else if (remaining <= 3) e.objective.textContent = "PREPARE-SE PARA A PRÓXIMA ONDA";
-        else if (elapsed < 15 && c.getPowers().some((p) => p.type === "rapid")) e.objective.textContent = "COLETE R · TIRO RÁPIDO";
-        else if (elapsed < 7) e.objective.textContent = "SOBREVIVA · DESTRUA AS ROCHAS";
+        else if (elapsed < 10 && player.build && !player.build.moved) e.objective.textContent = "MOVA A NAVE PARA DESVIAR";
+        else if (elapsed < 15 && player.build && !player.build.shots) e.objective.textContent = "MIRE E ATIRE NAS ROCHAS";
+        else if (elapsed < 20 && c.getPowers().some((p) => p.type === "rapid")) e.objective.textContent = "COLETE R · TIRO RÁPIDO";
+        else if (elapsed < 8 && c.getRocks().some(r => r.starter)) e.objective.textContent = "DESTRUA A ROCHA PEQUENA";
         else if (elapsed < 16) e.objective.textContent = "DESVIE DOS TIROS COM ANEL";
-        else if (elapsed < 28) e.objective.textContent = "USE O PULSO PARA LIMPAR TIROS PRÓXIMOS";
-        else if (elapsed < 35) e.objective.textContent = "ELIMINE NAVES EM SÉRIE PARA MULTIPLICAR OS PONTOS";
+        else if (elapsed < 32 && !player.build?.pulses) e.objective.textContent = "PULSO · LIMPA TIROS E CAUSA DANO";
+        else if (elapsed < 42) e.objective.textContent = "ACERTOS EM SÉRIE · ATÉ ×5 PONTOS";
         else if (elapsed < 55) e.objective.textContent = "+ CURA · E ESCUDO · T RAJADA";
         else e.objective.textContent = wave % 4 === 3 ? "CHEFE NA PRÓXIMA ONDA" : "SOBREVIVA";
       }

@@ -1,7 +1,7 @@
 {
-  "_doc": "Linha de base do último bump local do CACHE (v86), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
-  "base": "v86",
-  "cache": 86,
+  "_doc": "Linha de base do último bump local do CACHE (v90), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
+  "base": "v90",
+  "cache": 90,
   "published": {
     "site": "https://caua-maia.github.io/Nave_Space/",
     "branch": "stage-2",
@@ -36,12 +36,12 @@
       "sha256": "28828c0e6b91e1ac0fd7fdcc04cb7812ccfeb66326623b53a4236ed63d2c621f"
     },
     "js/entities.js": {
-      "v": 67,
-      "sha256": "b6d7fbe789f03f3b3025df4b19c9b10732d3e807f8de80c178459d0668f9b2be"
+      "v": 68,
+      "sha256": "5be89b355e5f1c9e705f9798c0d75162e6d45bfcf132a542d0aae3c43645b22b"
     },
     "js/save.js": {
-      "v": 57,
-      "sha256": "c8ca41234afbd6053fa6d4503832355c1efd6f6dc5160105646396fc78dd6fb1"
+      "v": 58,
+      "sha256": "c03fb07c1366de24c83d5e44fb7061f99b69a717ffe625eae337329258c05490"
     },
     "js/dev/dev-lab-defaults.js": {
       "v": 1,
@@ -56,16 +56,16 @@
       "sha256": "e25cdb746de5d9d06239f2e377472f792edccfe6a67997bb04f31a2162f04c01"
     },
     "js/cloud.js": {
-      "v": 60,
-      "sha256": "91b67b32c4d74f3d16c7cb65d680985cefb022324af5e0205ef5471b33d64073"
+      "v": 61,
+      "sha256": "8f2f9f037129e155c2bd32d8ae5029b340c639a52575aed9f33899c5a57bfef3"
     },
     "js/settings.js": {
-      "v": 41,
-      "sha256": "427fb22741a8e7893889c84535ea55b58675c615f37d082b527d70790ae88fdd"
+      "v": 42,
+      "sha256": "37be0469b1db62b7f562ae73c94c2d2575ca5fe084f6876f7259b179c7eb77fa"
     },
     "js/megaboss/megaboss-titan.js": {
-      "v": 52,
-      "sha256": "547ffea8cf4941ae0b1f14264edd9fe1c690b5fb213c5efe284a2d6f0e2babbd"
+      "v": 53,
+      "sha256": "d28524e9298a374d4b7deec25ed9f68defb0da00dd22d4e7ca5cc0b93b6bc87e"
     },
     "js/megaboss/megaboss-survival.js": {
       "v": 49,
@@ -88,32 +88,36 @@
       "sha256": "4c35346d25b0dfee7e1a490761a23dbc3dd0585a4bb9b1ef646f5e6664156501"
     },
     "js/game/game-ui.js": {
-      "v": 10,
-      "sha256": "86629423caf49b95e173f9ea1c5cce5b98be8358fbfcbfb168c929b4756de1fd"
+      "v": 11,
+      "sha256": "842f7de2be7061c11f2a44de1acd3d53536ab5fd5759b465f83b05e2248d1b60"
     },
     "js/game/game-hud.js": {
-      "v": 6,
-      "sha256": "f0369c4f70310f4fc83a60b254cdc38c210386f67d7af5da746287a03888e97b"
+      "v": 8,
+      "sha256": "370572381eef41c6378b3fb405f15f320c7a58690f8eae88b7def28d4883a37d"
+    },
+    "js/game/game-combat.js": {
+      "v": 1,
+      "sha256": "d4cb30ff14b7ed30384519572e3131b31db506d15eca07df6aba214777c577b3"
     },
     "js/game/game-collide.js": {
-      "v": 5,
-      "sha256": "038914cac2f27b213c1dd69c29618503597334feec053437304a3f5215e44fea"
+      "v": 7,
+      "sha256": "15ffd49b099d5903340f166fc091990f4a8a0e9ec6a963f1045e3f4f2324cad9"
     },
     "js/game/game-spawn.js": {
       "v": 3,
       "sha256": "1ca206b3730d2d5de18126fd6e36ca5753973820d836865515b2be09f48a3ac2"
     },
+    "js/game/game-upgrades.js": {
+      "v": 3,
+      "sha256": "a4020154733c78334bc99c257ebc84ac8ba9b447a80b5247f8690ea8fdd2bdf9"
+    },
     "js/game.js": {
-      "v": 93,
-      "sha256": "73a9405f9261195e7e9450662bebc7eea4ec44f057680d9c90c68ce6fa143024"
+      "v": 96,
+      "sha256": "120eadbb3463ed82703943812818d6048086a8aa0844d27519ca7e7f235cb518"
     },
     "js/main.js": {
       "v": 43,
       "sha256": "1ca2e5fa7dd00a30528c003efc35fd024222692d8969a5879c97a158a827d53c"
-    },
-    "js/game/game-upgrades.js": {
-      "v": 1,
-      "sha256": "db1605b37528dff1cf6386f60c46558aeb15a10c633668951ea6daa666f2764f"
     }
   }
 }

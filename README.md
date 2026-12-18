@@ -2,7 +2,7 @@
 
 Shooter espacial twin-stick com evolução roguelite. O modo Sobrevivência roda em Canvas 2D no Chrome e no Edge, com teclado e mouse, controle ou toque.
 
-[Guia de teste e divulgação](docs/DIVULGACAO.md) · [Validação da v86](docs/roadmap/ASTRA-VALIDACAO.md) · [Vídeo de combate](docs/media/combate.webm)
+[Versão local v90 e plano de lançamento](docs/roadmap/ASTRA-V90.md) · [Guia de teste e divulgação](docs/DIVULGACAO.md) · [Validação da v86](docs/roadmap/ASTRA-VALIDACAO.md) · [Vídeo de combate](docs/media/combate.webm)
 
 ## Jogar online (desktop)
 
@@ -18,10 +18,11 @@ Remediação em etapas (arquitetura, ranking, testes): [docs/roadmap/REMEDIACAO.
 
 ## Como jogar (local)
 
-1. Para testar a versão pública com a Área DEV oculta e suporte offline, sirva o pacote por HTTP na máquina local.
+Para testar sem conta ou comunicação com a nuvem, execute `node scripts/preview.mjs` na raiz do projeto com Node 22 ou superior. Abra [a prévia local](http://127.0.0.1:8081/) e use Ctrl+C para encerrar o servidor. O comando recria `_preview` com o laboratório oculto.
+
+1. Para testar o pacote com a configuração de nuvem atual, sirva por HTTP a partir da raiz do projeto.
 
 ```powershell
-cd "C:\Users\Force\Downloads\Nave_Space"
 node scripts/package-web.mjs
 python -m http.server 8080 --bind 127.0.0.1 --directory _site
 ```
@@ -38,23 +39,31 @@ Também é possível abrir `index.html` diretamente para um teste rápido. O ser
 | Analógico esquerdo | Move a nave 360° |
 | Analógico direito | Mira |
 | R2 (ou empurrar o direito) | Atira |
-| L2 | Dissipa projéteis próximos |
+| L2 | Limpa tiros e causa dano em área |
 | Options | Pausa |
 | X | Iniciar / reiniciar |
 
 ### Teclado
 
-WASD ou setas movem, o mouse mira, clique ou Espaço atira e Esc pausa. Q ou clique direito dispara o pulso defensivo. Na primeira partida, mire na rocha pequena à direita e colete o R para acelerar os tiros.
+WASD ou setas movem, o mouse mira, clique ou Espaço atira e Esc pausa. Q ou clique direito ativa o pulso. Você pode trocar Q por E ou Shift esquerdo em Configurações. Na primeira partida, mire na rocha pequena à direita e colete o R para acelerar os tiros.
 
 ### Celular
 
-O analógico esquerdo move e o direito mira e atira. Toque em Pulso para dissipar tiros próximos. O menu de opções permite mudar a posição dos controles, ajustar o HUD e reduzir o movimento.
+O analógico esquerdo move e o direito mira e atira. Toque em Pulso para dissipar tiros e ferir inimigos próximos. O menu de opções permite mudar a posição dos controles, ajustar o HUD e reduzir o movimento.
+
+### Combo e pulso
+
+O painel mostra os acertos que causaram dano e o multiplicador de pontos separadamente. A Lança sobe um nível a cada 3 acertos, o Bastião a cada 4 e o Dardo a cada 6. O multiplicador vai até ×5. A barra indica quanto falta para começar a perder a série. Um novo acerto enche a barra. Rochas e defesas imunes ficam fora da série.
+
+O pulso básico tem raio de 120 px do jogo e recarga de 9 segundos. Ele dissipa disparos hostis e atinge cada alvo uma vez, inclusive partes vulneráveis dos megachefes. Eliminações por pulso valem pontos.
 
 ### Melhorias e pinturas
 
-Na onda 2, na 5 e depois a cada quatro ondas, a partida pausa para você escolher entre três melhorias disponíveis. Use 1, 2 ou 3, clique ou toque. R troca as opções até duas vezes por partida. Você também pode recusar. Ao reiniciar, a nave volta ao equipamento inicial.
+Na onda 2, na 5 e depois a cada quatro ondas, a partida pausa para você escolher entre até três melhorias disponíveis. Use 1, 2 ou 3, clique ou toque. R troca as opções até duas vezes por partida. Você também pode recusar. Ao reiniciar, a nave volta ao equipamento inicial.
 
-O resultado da Sobrevivência paga 1 crédito por alcançar a onda 2, mais 1 pela onda 4 e 2 por megaboss derrotado. A primeira chegada à onda 4 dá mais 2. Sair pelo menu abandona a partida. No hangar, Aurora custa 3 e Violeta custa 6. As pinturas ficam neste navegador e só mudam a aparência.
+O resultado da Sobrevivência paga 1 crédito por alcançar a onda 2, mais 1 pela onda 4 e 2 por megaboss derrotado. A primeira chegada à onda 4 dá mais 2. Sair pelo menu abandona a partida. No hangar, Aurora custa 3 e Violeta custa 6. Uma série de 20 acertos libera Solar ao terminar a partida. As pinturas ficam neste navegador e só mudam a aparência.
+
+Em **Configurações → Transferir hangar e configurações**, baixe uma cópia para levar pinturas, nave, créditos e opções a outro navegador. A restauração substitui os itens locais após a confirmação. Nome, sessão, recorde e ranking não entram no arquivo.
 
 ## Testes locais
 
