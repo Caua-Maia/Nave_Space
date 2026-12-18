@@ -155,6 +155,10 @@ const GameUi = (() => {
     const story = stages > 0;
     if (e.btnContinue) e.btnContinue.classList.toggle("hidden", !(story && sess && sess.mode === "story"));
     if (!e.storySave) return;
+    if (!Save.isPersistent()) {
+      e.storySave.textContent = "Armazenamento indisponível. O progresso local ficará só nesta aba.";
+      return;
+    }
     if (!story) {
       if (s.name) e.storySave.textContent = `${s.name}${idHint}`;
       else if (typeof Auth === "undefined" || !Auth.uid()) e.storySave.textContent = "Jogando offline. Digite um nome para entrar no ranking quando a conexão voltar.";
@@ -241,6 +245,15 @@ const GameUi = (() => {
     return {
       overlay: document.getElementById("overlay"),
       hud: document.getElementById("hud"),
+      devStats: document.getElementById("dev-stats"),
+      pulse: document.getElementById("pulse"),
+      pauseBuild: document.getElementById("pause-build"),
+      overBuild: document.getElementById("over-build"),
+      overReward: document.getElementById("over-reward"),
+      paintShop: document.getElementById("paint-shop"),
+      paintTitle: document.getElementById("paint-title"),
+      paintGoal: document.getElementById("paint-goal"),
+      paints: document.getElementById("paints"),
       score: document.getElementById("score"),
       combo: document.getElementById("combo"),
       hp: document.getElementById("hp-bar"),

@@ -2,8 +2,6 @@ const TouchControls = (() => {
   const DEAD_MOVE = 0.18;
   /** Direito: entre 0,18 e 0,22 — evita tiro só por encostar o polegar. */
   const DEAD_FIRE = 0.2;
-  const LERP_MOVE = 0.55;
-  const LERP_AIM = 0.38;
   const zero = { x: 0, y: 0, mag: 0 };
   const axes = { left: { ...zero }, right: { ...zero }, shoot: false };
   const pointers = { left: null, right: null };
@@ -51,15 +49,6 @@ const TouchControls = (() => {
     return { x: x, y: y };
   }
 
-  function blendStick(which, next) {
-    const k = which === "right" ? LERP_AIM : LERP_MOVE;
-    const prev = axes[which] || zero;
-    const x = prev.x + (next.x - prev.x) * k;
-    const y = prev.y + (next.y - prev.y) * k;
-    const mag = Math.min(1, Math.hypot(x, y));
-    axes[which] = mag < 0.02 ? { x: 0, y: 0, mag: 0 } : { x, y, mag };
-  }
-
   function updateStick(which, event) {
     const el = baseOf(which);
     if (!el) return;
@@ -78,19 +67,18 @@ const TouchControls = (() => {
     const raw = clamped / max;
     const dead = which === "right" ? DEAD_FIRE : DEAD_MOVE;
     if (raw < dead) {
-      blendStick(which, { x: 0, y: 0, mag: 0 });
+      axes[which] = zero;
     } else {
       const t = Math.min(1, (raw - dead) / (1 - dead));
-      blendStick(which, { x: nx * t, y: ny * t, mag: t });
+      axes[which] = { x: nx * t, y: ny * t, mag: t };
     }
-    if (which === "right") axes.shoot = raw >= DEAD_FIRE;
+    if (which === "right") axes.shoot = raw > DEAD_FIRE;
     const base = baseOf(which);
     if (base) base.setAttribute("aria-valuenow", axes[which].mag.toFixed(2));
   }
 
   function touchMode() {
-    if (typeof Save === "undefined") return "fixed";
-    const mode = Save.load().options.touchMode;
+    const mode = document.body.dataset.touchMode;
     return mode === "follow" || mode === "split" ? mode : "fixed";
   }
 
@@ -105,12 +93,12 @@ const TouchControls = (() => {
     const raw = clamped / max;
     const dead = which === "right" ? DEAD_FIRE : DEAD_MOVE;
     if (raw < dead) {
-      blendStick(which, { x: 0, y: 0, mag: 0 });
+      axes[which] = zero;
     } else {
       const t = Math.min(1, (raw - dead) / (1 - dead));
-      blendStick(which, { x: nx * t, y: ny * t, mag: t });
+      axes[which] = { x: nx * t, y: ny * t, mag: t };
     }
-    if (which === "right") axes.shoot = raw >= DEAD_FIRE;
+    if (which === "right") axes.shoot = raw > DEAD_FIRE;
     if (touchMode() === "follow") placeKnob(which, nx, ny, clamped);
   }
 

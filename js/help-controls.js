@@ -31,6 +31,8 @@ const HelpControls = (() => {
     if (!root) return profile();
     const p = profile();
     root.dataset.helpProfile = p;
+    const pulse = document.getElementById("help-pulse");
+    if (pulse && typeof Input !== "undefined") pulse.textContent = Input.pulseLabel();
     root.querySelectorAll("[data-help]").forEach((el) => {
       const kinds = String(el.dataset.help || "")
         .split(/\s+/)

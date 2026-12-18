@@ -3,19 +3,55 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [stage-2, stage-3]
+  pull_request:
+    branches: [stage-2, stage-3]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
   cancel-in-progress: false
 
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Contratos e cache-bust
+        shell: bash
+        run: |
+          mkdir -p smoke-artifacts
+          node tests/self-check.mjs 2>&1 | tee smoke-artifacts/self-check.log
+      - name: Instalar automação do Chrome fora do jogo
+        run: npm install --prefix "$RUNNER_TEMP/browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.62.1
+      - name: Smoke do pacote público no Chrome
+        shell: bash
+        run: |
+          node scripts/package-web.mjs
+          export SMOKE_ROOT=_site
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules" SMOKE_ARTIFACTS=smoke-artifacts
+          node tests/browser-smoke.mjs 2>&1 | tee smoke-artifacts/browser.log
+      - name: Evidências da falha
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-failure
+          path: smoke-artifacts/
+          retention-days: 7
+
   deploy:
+    needs: checks
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
@@ -23,17 +59,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - name: Contratos (self-check)
-        run: node tests/self-check.mjs
+      - name: Impedir publicação com Área DEV habilitada
+        run: |
+          node -e 'global.window = {}; require("./js/dev/dev-lab-defaults.js"); require("node:assert/strict").equal(window.__DEV_LAB__.enabled, false, "Desative o lab antes de publicar")'
       - uses: actions/configure-pages@v5
       - name: Montar site estático
-        run: |
-          mkdir -p _site
-          cp index.html manifest.json sw.js .nojekyll _site/
-          cp -r css js icons _site/
+        run: node scripts/package-web.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

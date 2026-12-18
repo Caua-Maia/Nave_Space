@@ -38,8 +38,16 @@ const Settings = (() => {
   function apply(options) {
     if (typeof Platform !== "undefined") Platform.sync();
     const opt = options || current();
+    Input.configure(opt);
     AudioFx.setVolume(opt.volume);
+    AudioFx.setMusicVolume(opt.musicVolume);
     AudioFx.setMusic(opt.music);
+    document.body.dataset.vibrate = opt.vibrate ? "1" : "0";
+    document.body.dataset.reduceMotion = opt.reduceMotion ? "1" : "0";
+    document.body.dataset.contrast = opt.contrast ? "1" : "0";
+    document.body.style.setProperty("--hud-scale", opt.hudScale / 100);
+    document.body.style.setProperty("--text-scale", opt.textScale / 100);
+    window.GameReducedMotion = opt.reduceMotion || !!window._kamiReduceMq?.matches;
     document.body.dataset.stickSize = opt.stickSize;
     document.body.dataset.touchMode = opt.touchMode || "fixed";
     const custom = !!(opt.layoutCustom || editing);
@@ -64,6 +72,13 @@ const Settings = (() => {
     const coopEl = document.getElementById("opt-coop");
     return Save.setOptions({
       volume: Number(document.getElementById("opt-volume").value),
+      musicVolume: Number(document.getElementById("opt-music-volume").value),
+      reduceMotion: document.getElementById("opt-reduce").checked,
+      contrast: document.getElementById("opt-contrast").checked,
+      hudScale: Number(document.getElementById("opt-hud").value),
+      textScale: Number(document.getElementById("opt-text").value),
+      fireMode: document.getElementById("opt-fire").value,
+      pulseKey: document.getElementById("opt-pulse").value,
       music: document.getElementById("opt-music").checked,
       vibrate: document.getElementById("opt-vibrate").checked,
       stickSize: document.getElementById("opt-stick-size").value,
@@ -76,6 +91,14 @@ const Settings = (() => {
   function fillForm() {
     const opt = current();
     document.getElementById("opt-volume").value = String(opt.volume);
+    document.getElementById("opt-music-volume").value = String(opt.musicVolume);
+    document.getElementById("opt-music-volume-num").textContent = String(opt.musicVolume);
+    document.getElementById("opt-reduce").checked = opt.reduceMotion;
+    document.getElementById("opt-contrast").checked = opt.contrast;
+    document.getElementById("opt-hud").value = String(opt.hudScale);
+    document.getElementById("opt-text").value = String(opt.textScale);
+    document.getElementById("opt-fire").value = opt.fireMode;
+    document.getElementById("opt-pulse").value = opt.pulseKey;
     document.getElementById("opt-volume-num").textContent = String(opt.volume);
     document.getElementById("opt-music").checked = opt.music;
     document.getElementById("opt-vibrate").checked = opt.vibrate;
@@ -88,6 +111,7 @@ const Settings = (() => {
   function onChange() {
     const opt = readForm();
     if (editing) draft = opt;
+    document.getElementById("opt-music-volume-num").textContent = String(opt.musicVolume);
     document.getElementById("opt-volume-num").textContent = String(opt.volume);
     apply(opt);
     const coopBtn = document.getElementById("btn-link");
@@ -210,8 +234,7 @@ const Settings = (() => {
   }
 
   function pulse(ms) {
-    const opt = current();
-    if (!opt.vibrate || !navigator.vibrate) return;
+    if (document.body.dataset.vibrate === "0" || !navigator.vibrate) return;
     navigator.vibrate(Math.max(15, Math.min(80, ms * 0.35)));
   }
 

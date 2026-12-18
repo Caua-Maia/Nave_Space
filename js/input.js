@@ -6,7 +6,13 @@ const Input = (() => {
   let padMapping = "";
   const prevButtons = {};
   let fireAllowed = true;
-  let suppressFireUntil = 0;
+  let pauseTap = false;
+  let confirmTap = false;
+  let fireTap = false;
+  let pulseTap = false;
+  let toggleFire = false;
+  let latched = false;
+  let pulseKey = "KeyQ";
   let boundCanvas = null;
   // Atalhos de debug (Shift/Alt/Ctrl+F8) só valem quando o jogo liberar (modo DEV). Padrão: desligado.
   let debugGate = () => false;
@@ -54,7 +60,7 @@ const Input = (() => {
     let rx = ax[2] || 0;
     let ry = ax[3] || 0;
     // DualShock 4 em modo DirectInput às vezes usa eixos 2 e 5 no stick direito
-    if (Math.hypot(rx, ry) < DEAD && ax.length > 5) {
+    if (gp.mapping !== "standard" && Math.hypot(rx, ry) < DEAD && ax.length > 5) {
       const alt = stick(ax[2] || 0, ax[5] || 0);
       if (alt.mag > 0) {
         rx = ax[2] || 0;
@@ -116,12 +122,12 @@ const Input = (() => {
 
     const gated = fireOpen();
     const touchAimFire = gated && !!(touch && touch.mode && touch.shoot);
-    const kbShoot = gated && (touchAimFire || mouse.down || keys.has("Space") || keys.has("KeyJ"));
-    const pausePressed = justPressed(
-      "pause",
-      keys.has("Escape") || keys.has("KeyP") || !!(pad && pad.start) || !!(touch && touch.pausePressed)
-    );
-    const confirmPressed = justPressed("ok", keys.has("Enter") || !!(pad && pad.confirm));
+    if (toggleFire && gated && fireTap) latched = !latched;
+    const kbShoot = gated && (touchAimFire || (toggleFire ? latched : fireTap || mouse.down || keys.has("Space") || keys.has("KeyJ")));
+    const pausePressed = justPressed("pause", !!(pad && pad.start)) || pauseTap || !!(touch && touch.pausePressed);
+    const confirmPressed = justPressed("ok", !!(pad && pad.confirm)) || confirmTap;
+    const pulsePressed = justPressed("pulse", !!(pad && pad.l2 > 0.12)) || pulseTap;
+    fireTap = pauseTap = confirmTap = pulseTap = false;
     const debugOn = !!debugGate();
     const f8 = debugOn && keys.has("F8");
     const shift = keys.has("ShiftLeft") || keys.has("ShiftRight");
@@ -138,6 +144,7 @@ const Input = (() => {
       mouse,
       kbShoot,
       pausePressed,
+      pulsePressed,
       confirmPressed,
       debugMegaBoss,
       debugMegaPrisma,
@@ -147,7 +154,7 @@ const Input = (() => {
   }
 
   function fireOpen() {
-    return fireAllowed && (typeof performance === "undefined" || performance.now() >= suppressFireUntil);
+    return fireAllowed;
   }
 
   function mapClientToCanvas(clientX, clientY) {
@@ -164,42 +171,59 @@ const Input = (() => {
 
   function clearPointerFire() {
     mouse.down = false;
+    fireTap = false;
+    pulseTap = false;
+    latched = false;
   }
 
   function setFireAllowed(on) {
     fireAllowed = !!on;
+    clearPointerFire();
     if (!fireAllowed) {
-      mouse.down = false;
       keys.delete("Space");
       keys.delete("KeyJ");
-      suppressFireUntil = 0;
-      return;
     }
-    suppressFireUntil = (typeof performance !== "undefined" ? performance.now() : 0) + 220;
-    mouse.down = false;
   }
 
   function attach(canvas) {
     boundCanvas = canvas;
     window.addEventListener("keydown", (e) => {
+      if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+      if (!e.repeat) {
+        if (e.code === "Escape" || e.code === "KeyP") pauseTap = true;
+        if (e.code === "Enter" && e.target?.tagName !== "BUTTON") confirmTap = true;
+        if (fireAllowed && (e.code === "Space" || e.code === "KeyJ")) fireTap = true;
+        if (fireAllowed && e.code === pulseKey) pulseTap = true;
+      }
       keys.add(e.code);
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
         e.preventDefault();
       }
     });
     window.addEventListener("keyup", (e) => keys.delete(e.code));
+    window.addEventListener("blur", () => {
+      keys.clear();
+      clearPointerFire();
+      pauseTap = confirmTap = false;
+    });
     canvas.addEventListener("mousemove", (e) => {
       const p = mapClientToCanvas(e.clientX, e.clientY);
       mouse.x = p.x;
       mouse.y = p.y;
       mouse.inside = true;
     });
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("mousedown", (e) => {
+      if (e.button === 2 && fireAllowed) pulseTap = true;
       if (e.button !== 0) return;
       if (e.target !== canvas) return;
       if (!fireOpen()) return;
       e.stopPropagation();
-      mouse.down = true;
+      const p = mapClientToCanvas(e.clientX, e.clientY);
+      mouse.x = p.x;
+      mouse.y = p.y;
+      mouse.inside = true;
+      mouse.down = fireTap = true;
     });
     canvas.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -237,7 +261,19 @@ const Input = (() => {
     setDebugGate,
     setFireAllowed,
     clearPointerFire,
+    triggerPulse() { if (fireAllowed) pulseTap = true; },
+    configure(options) {
+      toggleFire = options.fireMode === "toggle";
+      pulseKey = options.pulseKey;
+      latched = false;
+    },
+    pulseLabel: () => pulseKey === "ShiftLeft" ? "SHIFT" : pulseKey.slice(-1),
     mapClientToCanvas,
+    flightHint() {
+      if (padName) return "Esquerdo move · Direito mira · R2 atira";
+      if (typeof Platform !== "undefined" && Platform.isMobile()) return "Esquerda move · Direita mira e atira";
+      return "WASD move · Mouse mira · " + (toggleFire ? "Clique alterna o tiro" : "Clique atira");
+    },
     status() {
       const desktop =
         typeof Platform !== "undefined" ? Platform.isDesktop() : document.body && document.body.dataset.platform === "desktop";

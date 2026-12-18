@@ -16,7 +16,7 @@ const GameHud = (() => {
       if (left <= 0.05) return;
       any = true;
       const cap = Math.max(left, player[row.max] || left, 0.01);
-      const pct = Math.max(0, Math.min(100, (left / cap) * 100));
+      const pct = Math.round(Math.max(0, Math.min(100, (left / cap) * 100)));
       html +=
         '<div class="buff-chip" data-buff="' +
         row.key +
@@ -35,6 +35,8 @@ const GameHud = (() => {
         left.toFixed(1) +
         "s</span></div>";
     });
+    if (box.dataset.display === html) return;
+    box.dataset.display = html;
     box.innerHTML = html;
     box.classList.toggle("hidden", !any);
   }
@@ -54,27 +56,44 @@ const GameHud = (() => {
       if (!el) return;
       el.style.width = `${Math.max(0, Math.min(100, (cur / Math.max(1, max)) * 100))}%`;
     };
-    const byHud = { left: ws[0], top: ws[1], right: ws[2] };
-    for (let i = 0; i < ws.length; i++) {
-      if (ws[i].hud === "left") byHud.left = ws[i];
-      if (ws[i].hud === "top") byHud.top = ws[i];
-      if (ws[i].hud === "right") byHud.right = ws[i];
-    }
-    const slots = [
-      [e.wsLeftFill, byHud.left, document.getElementById("ws-left")],
-      [e.wsTopFill, byHud.top, document.getElementById("ws-top")],
-      [e.wsRightFill, byHud.right, document.getElementById("ws-right")],
-    ];
-    for (let i = 0; i < slots.length; i++) {
-      const fill = slots[i][0];
-      const s = slots[i][1];
-      const bar = slots[i][2];
-      if (fill) setFill(fill, s && s.alive ? s.hp : 0, s ? s.maxHp : 1);
-      if (bar) bar.classList.toggle("dead", !(s && s.alive));
+    // Mantém as três barras originais e reutiliza as cinco extras da Órbita.
+    const row = e.wsLeftFill?.parentElement?.parentElement;
+    if (row && row.children) {
+      for (let i = row.children.length; i < ws.length; i++) {
+        const bar = document.createElement("div");
+        bar.className = "ws-bar";
+        const fill = document.createElement("div");
+        fill.className = "fill";
+        bar.appendChild(fill);
+        row.appendChild(bar);
+      }
+      for (let i = 0; i < row.children.length; i++) {
+        const bar = row.children[i];
+        const s = ws[i];
+        bar.hidden = !s;
+        if (!s) continue;
+        setFill(bar.firstElementChild, s.alive ? s.hp : 0, s.maxHp);
+        bar.classList.toggle("dead", !s.alive);
+      }
     }
     const hp = model ? model.hp : megaBoss.coreHp;
     const hpMax = model ? model.hpMax : megaBoss.maxCoreHp;
-    if (e.bossCoreFill) e.bossCoreFill.style.width = `${Math.max(0, (hp / Math.max(1, hpMax)) * 100)}%`;
+    setFill(e.bossCoreFill, hp, hpMax);
+  }
+
+  function megaObjective(boss) {
+    const ph = SurvivalMega.getPhase();
+    const left = Math.max(SurvivalMega.getVulnerableLeft(), boss.staggerLeft || 0);
+    if (left > 0) return `F${ph} · ATIRE NO NÚCLEO · ${left.toFixed(1)}s`;
+    if (SurvivalMega.isFinalOpen()) return `F${ph} · ATIRE NO NÚCLEO`;
+    if (boss.profileId === "orbita" && !boss.hazardsArmed()) {
+      return `ANEL ATIVA EM ${(boss.armingTime - boss.fightT).toFixed(1)}s`;
+    }
+    const targets = boss.profileId === "orbita" ? "NÓS" : boss.profileId === "prisma" ? "CANHÕES" : "REATORES";
+    const spots = boss.weakSpots;
+    let alive = 0;
+    for (const spot of spots) if (spot.alive) alive++;
+    return `F${ph} · DESTRUA OS ${targets} · ${alive}/${spots.length}`;
   }
 
   function paint() {
@@ -108,6 +127,13 @@ const GameHud = (() => {
     if (e.hpNum) e.hpNum.textContent = `${Math.max(0, Math.ceil(player.hp))}`;
     if (e.shipName) e.shipName.textContent = player.shipName || "LANÇA";
     e.time.textContent = GameUi.formatTime(elapsed);
+    e.pulse.classList.toggle("hidden", !player.build);
+    if (player.build) {
+      const left = Math.ceil(player.build.pulseLeft);
+      e.pulse.disabled = left > 0;
+      const mobile = Platform.isMobile();
+      e.pulse.textContent = left ? `PULSO ${left}s` : mobile ? "PULSO" : `PULSO · ${Input.pulseLabel()} / L2`;
+    }
     if (mode === "story") {
       const st = Story.get(stageId);
       e.wave.textContent = `FASE ${st.id} · ${st.title}`;
@@ -125,14 +151,7 @@ const GameHud = (() => {
         const def = SurvivalMega.def(survivalMegaTypeId);
         e.objective.textContent = `MEGA: ${def.name}`;
       } else if (megaBoss && megaBoss.survivalMode && bossState === "FIGHT") {
-        const vLeft = SurvivalMega.getVulnerableLeft();
-        const ph = SurvivalMega.getPhase();
-        e.objective.textContent =
-          vLeft > 0
-            ? `NÚCLEO EXPOSTO ${vLeft.toFixed(1)}s · F${ph}`
-            : SurvivalMega.isFinalOpen()
-              ? `NÚCLEO EXPOSTO · F${ph}`
-              : `FASE ${ph} — destrua os vitals`;
+        e.objective.textContent = megaObjective(megaBoss);
       } else {
         e.objective.textContent = bosses.length
           ? `BOSS: ${bosses[0].name}`
@@ -147,31 +166,32 @@ const GameHud = (() => {
         ? `${mate} · BOSS: ${bosses[0].name}`
         : `${mate} · SOBREVIVÊNCIA`;
     } else {
-      e.wave.textContent = `ONDA ${wave} · T${diffTier}`;
+      const remaining = Math.ceil(GameSpawn.waveLength(wave) - c.getWaveTime());
+      e.wave.textContent = bosses.length || c.megaEncounterActive() ? `ONDA ${wave}` : `ONDA ${wave} · ${remaining}s`;
       if (bossState === "WARN" && typeof SurvivalMega !== "undefined") {
         const def = SurvivalMega.def(survivalMegaTypeId);
         e.objective.textContent = `MEGA: ${def.name}`;
       } else if (megaBoss && megaBoss.survivalMode && bossState === "FIGHT") {
-        const vLeft = SurvivalMega.getVulnerableLeft();
-        const ph = SurvivalMega.getPhase();
-        e.objective.textContent =
-          vLeft > 0
-            ? `NÚCLEO EXPOSTO ${vLeft.toFixed(1)}s · F${ph}`
-            : SurvivalMega.isFinalOpen()
-              ? `NÚCLEO EXPOSTO · F${ph}`
-              : `FASE ${ph} — destrua os vitals`;
+        e.objective.textContent = megaObjective(megaBoss);
       } else {
         const eggObj =
           typeof EasterEggStars !== "undefined" ? EasterEggStars.objectiveOverride() : null;
-        e.objective.textContent =
-          eggObj ||
-          (bosses.length
-            ? `BOSS: ${bosses[0].name}`
-            : `PRESSÃO ${(1 + wave * 0.045 + elapsed * 0.0055).toFixed(1)} · + cura · surtos`);
+        if (eggObj) e.objective.textContent = eggObj;
+        else if (bosses.length) e.objective.textContent = `DERROTE ${bosses[0].name}`;
+        else if (remaining <= 3) e.objective.textContent = "PREPARE-SE PARA A PRÓXIMA ONDA";
+        else if (elapsed < 15 && c.getPowers().some((p) => p.type === "rapid")) e.objective.textContent = "COLETE R · TIRO RÁPIDO";
+        else if (elapsed < 7) e.objective.textContent = "SOBREVIVA · DESTRUA AS ROCHAS";
+        else if (elapsed < 16) e.objective.textContent = "DESVIE DOS TIROS COM ANEL";
+        else if (elapsed < 28) e.objective.textContent = "USE O PULSO PARA LIMPAR TIROS PRÓXIMOS";
+        else if (elapsed < 35) e.objective.textContent = "ELIMINE NAVES EM SÉRIE PARA MULTIPLICAR OS PONTOS";
+        else if (elapsed < 55) e.objective.textContent = "+ CURA · E ESCUDO · T RAJADA";
+        else e.objective.textContent = wave % 4 === 3 ? "CHEFE NA PRÓXIMA ONDA" : "SOBREVIVA";
       }
     }
-    e.pad.textContent = Input.status();
+    e.pad.textContent = mode === "survival" && elapsed < 10 ? Input.flightHint() : "";
     if (megaBoss && (bossState === "INTRO" || bossState === "FIGHT" || bossState === "OUTRO")) {
+      if (bossState === "INTRO" && megaBoss.profileId === "orbita") e.objective.textContent = "SAIA DO ANEL";
+      if (bossState === "OUTRO") e.objective.textContent = `${megaBoss.name} DERROTADO`;
       if (e.bossHud) e.bossHud.classList.add("hidden");
       if (e.bossHudMega) e.bossHudMega.classList.remove("hidden");
       if (e.bossMegaTitle) {

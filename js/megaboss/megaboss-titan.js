@@ -18,6 +18,8 @@ const MEGA_SHIP_DMG_MUL = {
 
 const TITAN_STAGGER = 1.5;
 const TITAN_TELEGRAPH = 0.8;
+const TITAN_BEAM_LOCK = 0.45;
+const TITAN_BEAM_WIDTH = 44;
 const TITAN_DESPERATION = 0.25;
 
 class MegaBoss {
@@ -178,7 +180,7 @@ class MegaBoss {
 
   maybeEnterDesperation() {
     if (this.hpCurrent <= this.hpMax * TITAN_DESPERATION && this.fsmState !== BossFSM.STAGGER) {
-      if (this.fsmState !== BossFSM.DESPERATION_PHASE && this.fsmState !== BossFSM.DEFEATED) {
+      if (!this.desperationPulseDone && this.fsmState !== BossFSM.DEFEATED) {
         this.setFsm(BossFSM.DESPERATION_PHASE);
         this.rotationSpeed = 1.15;
         this.triggerRepulsionPulse();
@@ -259,22 +261,20 @@ class MegaBoss {
 
     const target = this.pickAggroTarget(player, remote) || player;
     if (target) this.angle = Math.atan2(target.y - this.y, target.x - this.x);
-    if (
-      target &&
-      (this.currentPattern === "BEAM_CHARGE" || this.currentPattern === "BEAM_FIRE")
-    ) {
-      const track = this.currentPattern === "BEAM_CHARGE" ? 1.05 : 0.55;
-      this.beamAngle = bossLeadAngle(this.x, this.y, target, 0, track);
-    }
-
+    const charging = this.currentPattern === "BEAM_CHARGE";
+    const burst = this.currentPattern === "ARC_BURST" || this.currentPattern === "HEX_PULSAR";
     const rotMul = this.fsmState === BossFSM.DESPERATION_PHASE ? 1.7 : 1;
-    if (this.fsmState !== BossFSM.STAGGER) this.hexRot += this.rotationSpeed * rotMul * dt;
+    if (this.fsmState !== BossFSM.STAGGER && !burst) this.hexRot += this.rotationSpeed * rotMul * dt;
 
-    if (this.currentPattern !== "BEAM_FIRE") {
+    // A faixa final do aviso é uma promessa de onde o laser vai passar.
+    if (!charging && !burst && this.currentPattern !== "BEAM_FIRE") {
       this.x += Math.sin(this.t * 1.1) * 28 * dt;
     }
     this.x = Math.max(this.r, Math.min(w - this.r, this.x));
     this.y = Math.max(this.r + 40, Math.min(h * 0.38, this.y));
+    if (charging && target && this.patternTimer > TITAN_BEAM_LOCK * this.telegraphScale) {
+      this.beamAngle = bossLeadAngle(this.x, this.y, target, 0, 1);
+    }
 
     this.syncVitals();
     if (this.hpCurrent <= 0) {
@@ -348,12 +348,12 @@ class MegaBoss {
         this.currentPattern = "BEAM_CHARGE";
         this.patternTimer = tele;
         this.beamAngle = target ? bossLeadAngle(this.x, this.y, target, 0, 1) : Math.PI / 2;
-      } else if (pickPat === "ARC_BURST") {
-        this.currentPattern = "ARC_BURST";
-        this.patternTimer = 0.01;
       } else {
-        this.currentPattern = "HEX_PULSAR";
-        this.patternTimer = 0.01;
+        this.currentPattern = pickPat;
+        this.patternTimer = tele * 0.5;
+        this.burstAim = target ? bossLeadAngle(this.x, this.y, target, 265 * pace, 1.1) : this.angle;
+        this.burstSpread = target && Math.hypot(target.x - this.x, target.y - this.y) < 320 ? 0.18 : 0.24;
+        this.burstCount = desperate ? 7 : 5;
       }
     } else if (this.currentPattern === "BEAM_CHARGE") {
       if (this.patternTimer <= 0) {
@@ -368,11 +368,13 @@ class MegaBoss {
         this.patternTimer = (desperate ? 0.55 : 1.05) / pace;
       }
     } else if (this.currentPattern === "HEX_PULSAR") {
+      if (this.patternTimer > 0) return;
       this.fireHexPulsar(bullets, target);
       this.currentPattern = "IDLE";
       this.patternTimer = (desperate ? 0.72 : 1.25) / pace;
     } else if (this.currentPattern === "ARC_BURST") {
-      this.fireArcBurst(bullets, target);
+      if (this.patternTimer > 0) return;
+      this.fireArcBurst(bullets);
       this.currentPattern = "IDLE";
       this.patternTimer = (desperate ? 0.8 : 1.35) / pace;
     } else if (this.currentPattern === "BULLET_RING") {
@@ -393,8 +395,7 @@ class MegaBoss {
     for (let i = 0; i < 6; i++) {
       const v = this.hexVertex(i, rad);
       const spd = 248 * pace;
-      const aim = target ? bossLeadAngle(v.x, v.y, target, spd, 1.05) : v.a + Math.PI;
-      spawnPooledBullet(bullets, v.x, v.y, aim, spd, false, "#ff3399", 15);
+      spawnPooledBullet(bullets, v.x, v.y, v.a, spd, false, "#ff3399", 15);
     }
     for (const spot of this.subCores) {
       if (!spot.alive) continue;
@@ -410,15 +411,13 @@ class MegaBoss {
     this.fireHexPulsar(bullets);
   }
 
-  fireArcBurst(bullets, target) {
-    const pace = this._pace || 1;
-    const spd = 265 * pace;
-    const base = target ? bossLeadAngle(this.x, this.y, target, spd, 1.1) : this.angle;
-    const spread = target && Math.hypot(target.x - this.x, target.y - this.y) < 320 ? 0.18 : 0.24;
-    const n = this.fsmState === BossFSM.DESPERATION_PHASE ? 7 : 5;
-    for (let i = 0; i < n; i++) {
-      const a = base + (i - (n - 1) / 2) * spread;
-      spawnPooledBullet(bullets, this.x, this.y, a, spd, false, "#ffe566", 14);
+  arcAngle(i) {
+    return this.burstAim + (i - (this.burstCount - 1) / 2) * this.burstSpread;
+  }
+
+  fireArcBurst(bullets) {
+    for (let i = 0; i < this.burstCount; i++) {
+      spawnPooledBullet(bullets, this.x, this.y, this.arcAngle(i), 265 * this._pace, false, "#ffe566", 14);
     }
     AudioFx.bossShootRing();
   }
@@ -438,8 +437,7 @@ class MegaBoss {
     const dx = ship.x - this.x;
     const dy = ship.y - this.y;
     const d = Math.hypot(dx, dy) || 1;
-    const reach = Math.max(this.shockwaveR, 560);
-    if (d > reach + ship.r) return;
+    if (d > this.shockwaveR + ship.r) return;
     const force = 640;
     ship.vx += (dx / d) * force;
     ship.vy += (dy / d) * force;
@@ -458,7 +456,7 @@ class MegaBoss {
     if (!this.alive || this.currentPattern !== "BEAM_FIRE") return;
     const dirx = Math.cos(this.beamAngle);
     const diry = Math.sin(this.beamAngle);
-    const half = 22;
+    const half = TITAN_BEAM_WIDTH / 2;
     const ships = remote ? [player, remote] : [player];
     for (const ship of ships) {
       if (!ship || ship.hp <= 0) continue;
@@ -468,7 +466,7 @@ class MegaBoss {
       if (along < 28) continue;
       const cross = Math.abs(px * diry - py * dirx);
       if (cross > half + ship.r) continue;
-      megaBeamDamage(ship, 25 * dt);
+      megaBeamDamage(ship, 25 * dt, "Laser do Titan");
     }
   }
 
@@ -498,7 +496,7 @@ class MegaBoss {
       applyVitalHp(spot, dmg);
       this.noteAggro(b.owner, dmg);
       hooks.burst(pos.x, pos.y, "#ffcc00", 8, 200);
-      AudioFx.hit();
+      AudioFx.impact();
       if (spot.hp <= 0) {
         this.destroySubCore(spot, pos, hooks, b.shipId);
       }
@@ -524,7 +522,7 @@ class MegaBoss {
     this.hpCurrent = this.coreHp;
     this.noteAggro(b.owner, dmg);
     hooks.burst(b.x, b.y, "#ff0055", 6, 200);
-    AudioFx.hit();
+    AudioFx.impact();
     if (this.hpCurrent <= 0) {
       this.hpCurrent = 0;
       this.coreHp = 0;
@@ -601,7 +599,7 @@ class MegaBoss {
     ctx.lineTo(0, r);
     ctx.lineTo(-r, 0);
     ctx.closePath();
-    ctx.fillStyle = this.fsmState === BossFSM.STAGGER ? "#ffe566" : "#ff9900";
+    ctx.fillStyle = spot.hitIframes > 0 ? "#fff" : this.fsmState === BossFSM.STAGGER ? "#ffe566" : "#ff9900";
     ctx.shadowBlur = 12;
     ctx.shadowColor = "#ff9900";
     ctx.fill();
@@ -631,12 +629,19 @@ class MegaBoss {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    if (this.shieldActive) {
+    if (this.shieldActive && !this.coreExposed) {
       const shieldScale = 1 + Math.sin(this.pulseAngle) * 0.03;
       this.traceHex(ctx, (this.r + 16) * shieldScale);
       ctx.fillStyle = "rgba(0, 240, 255, 0.22)";
       ctx.fill();
       ctx.strokeStyle = "rgba(0, 240, 255, 0.65)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else {
+      this.traceHex(ctx, this.r * 0.42);
+      ctx.fillStyle = "#ffb347";
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
       ctx.lineWidth = 2;
       ctx.stroke();
     }
@@ -652,30 +657,47 @@ class MegaBoss {
       ctx.restore();
     }
 
-    if (this.currentPattern === "BEAM_CHARGE") {
+    if (this.currentPattern === "HEX_PULSAR" || this.currentPattern === "ARC_BURST") {
+      const ring = this.currentPattern === "HEX_PULSAR";
+      const count = ring ? 6 : this.burstCount;
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.strokeStyle = "rgba(255, 179, 71, 0.95)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 5]);
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const a = ring ? this.hexRot + i * TAU / 6 : this.arcAngle(i);
+        ctx.moveTo(Math.cos(a) * 78, Math.sin(a) * 78);
+        ctx.lineTo(Math.cos(a) * 165, Math.sin(a) * 165);
+      }
+      ctx.stroke();
+      ctx.restore();
+    } else if (this.currentPattern === "BEAM_CHARGE") {
       const len = Math.hypot(w, h);
       ctx.save();
-      ctx.strokeStyle = "rgba(255, 0, 85, 0.55)";
+      const locked = this.patternTimer <= TITAN_BEAM_LOCK * this.telegraphScale;
+      ctx.strokeStyle = locked ? "#fff" : "#ffb347";
       ctx.lineWidth = 3;
       ctx.setLineDash([8, 7]);
       ctx.beginPath();
       ctx.moveTo(this.x, this.y);
       ctx.lineTo(this.x + Math.cos(this.beamAngle) * len, this.y + Math.sin(this.beamAngle) * len);
       ctx.stroke();
-      ctx.lineWidth = 14;
-      ctx.strokeStyle = "rgba(255, 0, 85, 0.18)";
-      ctx.stroke();
       ctx.setLineDash([]);
+      ctx.lineWidth = TITAN_BEAM_WIDTH;
+      ctx.strokeStyle = locked ? "rgba(255, 0, 85, 0.38)" : "rgba(255, 0, 85, 0.17)";
+      ctx.stroke();
       ctx.restore();
     } else if (this.currentPattern === "BEAM_FIRE") {
       const len = Math.hypot(w, h);
       const x2 = this.x + Math.cos(this.beamAngle) * len;
       const y2 = this.y + Math.sin(this.beamAngle) * len;
       ctx.save();
-      ctx.strokeStyle = "rgba(0, 240, 255, 0.85)";
+      ctx.strokeStyle = "rgba(255, 51, 102, 0.85)";
       ctx.shadowBlur = 18;
-      ctx.shadowColor = "#00f0ff";
-      ctx.lineWidth = 40;
+      ctx.shadowColor = "#ff3355";
+      ctx.lineWidth = TITAN_BEAM_WIDTH;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(this.x, this.y);

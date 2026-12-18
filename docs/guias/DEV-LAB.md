@@ -28,6 +28,16 @@ No aparelho, abra uma vez:
 
 A flag grava no `localStorage` daquele navegador.
 
+## Diagnóstico durante a luta
+
+O painel aparece só em combates iniciados na área DEV. Exibe FPS e intervalo médio entre quadros por amostra de meio segundo. O máximo usa o intervalo real entre quadros da partida, antes do limite da simulação, sem incluir a pausa.
+
+- Ent soma nave, rochas, inimigos, drones, chefes e itens. Balas inclui corações e Part mostra partículas ativas.
+- Colisões/quadro é a média de contatos detectados em GameCollide, inclusive bloqueios e coletas. Raios contínuos e testes de distância sem contato ficam de fora.
+- Livres mostra as reservas dos pools de inimigos (I), balas (B) e partículas (P).
+
+O painel zera no retry e desaparece na saída. O teste local aceita o ajuste exato de `enabled` da opção A. O CI e a publicação exigem o padrão desligado.
+
 ## Referência
 
-Plano geral: [roadmap/REMEDIACAO.md](../roadmap/REMEDIACAO.md).
+Confira o [relatório do ciclo 1](../roadmap/ASTRA-CICLO-1.md).

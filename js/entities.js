@@ -126,7 +126,7 @@ function circleHitsBullet(b, cx, cy, cr) {
   const br = b.r || 3;
   const R = cr + br;
   const R2 = R * R;
-  if (dist2(b, { x: cx, y: cy }) <= R2) return true;
+  if ((b.x - cx) ** 2 + (b.y - cy) ** 2 <= R2) return true;
   const px = b.px != null ? b.px : b.x - (b.vx || 0) * 0.034;
   const py = b.py != null ? b.py : b.y - (b.vy || 0) * 0.034;
   const dx = b.x - px;
@@ -260,6 +260,8 @@ class Bullet {
     this.ghost = false;
     this.shipId = undefined;
     this.pierce = 0;
+    this.piercedRocks = null;
+    this.source = "";
     this.lancaFromShip = false;
     this.lancaDuplicated = false;
     this.lancaHomingLeft = 0;
@@ -295,11 +297,24 @@ class Bullet {
     const col = chain ? "#b8ffff" : bulletDrawColor(this.fromPlayer, this.color);
     ctx.fillStyle = col;
     ctx.shadowColor = chain ? "#4de8ff" : col;
-    ctx.shadowBlur = chain ? 14 : 10;
+    ctx.shadowBlur = chain ? 10 : 6;
     const touch =
       typeof document !== "undefined" && document.body && document.body.classList.contains("touch-play");
-    const dpr = typeof GameDpr === "number" ? GameDpr : (typeof window !== "undefined" ? window.GameDpr : 1);
     const rr = chain ? this.r * 0.95 : bulletDrawRadius(this, touch);
+    if (this.fromPlayer && this.shipId && !this.ghost) {
+      // O rastro indica a direção. O disco da ponta continua sendo o ponto de contato.
+      const len = this.shipId === "dardo" ? 18 : this.shipId === "lanca" ? 12 : 8;
+      const k = len / (Math.hypot(this.vx, this.vy) || 1);
+      ctx.globalAlpha = 0.58;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = this.shipId === "bastiao" ? 6 : 3;
+      ctx.beginPath();
+      ctx.moveTo(this.x, this.y);
+      ctx.lineTo(this.x - this.vx * k, this.y - this.vy * k);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (this.ghost) ctx.globalAlpha = 0.28;
     ctx.beginPath();
     ctx.arc(this.x, this.y, rr, 0, TAU);
     ctx.fill();
@@ -367,7 +382,7 @@ const ParticlePool = (() => {
     p.life = 0;
     if (free.length < MAX_FREE) free.push(p);
   }
-  return { obtain, release };
+  return { obtain, release, available: () => free.length };
 })();
 
 const BulletPool = (() => {
@@ -384,6 +399,7 @@ const BulletPool = (() => {
     b._pooled = true;
     b.active = false;
     b.life = 0;
+    b.piercedRocks = null;
     b.ghost = false;
     if (free.length < MAX_FREE) free.push(b);
   }
@@ -397,7 +413,7 @@ const BulletPool = (() => {
     }
   }
   warm(WARM);
-  return { obtain, release, warm };
+  return { obtain, release, warm, available: () => free.length };
 })();
 
 function spawnPooledBullet(list, x, y, angle, speed, fromPlayer, color, dmg) {
@@ -431,7 +447,7 @@ const EnemyPool = (() => {
       free.push(e);
     }
   }
-  return { obtain, release, warm };
+  return { obtain, release, warm, available: () => free.length };
 })();
 
 function spawnPooledEnemy(list, x, y, type, scale) {
@@ -645,12 +661,16 @@ class Boss {
   }
 }
 
-function megaBeamDamage(ship, amount) {
-  if (!ship || ship.hp <= 0 || amount <= 0) return;
-  const prev = ship.iframes;
-  ship.iframes = 0;
-  ship.hp -= amount;
-  ship.iframes = prev;
+function megaBeamDamage(ship, amount, source) {
+  // Dano contínuo por segundo. Não renovar invulnerabilidade a cada quadro.
+  if (!ship || ship.hp <= 0 || !(amount > 0) || ship.iframes > 0 || ship.shield > 0) return;
+  ship.hp = Math.max(0, ship.hp - amount);
+  ship.lastDamageSource = source || "Feixe";
+  ship.damageFlash = Math.max(ship.damageFlash || 0, 0.12);
+  if (!(ship.beamSoundLeft > 0)) {
+    ship.beamSoundLeft = 0.36;
+    if (typeof AudioFx !== "undefined") AudioFx.hit();
+  }
 }
 
 /* Mega bosses: js/megaboss/*.js */
@@ -1028,6 +1048,8 @@ class Enemy {
     this.kind = "enemy";
     this.orbit = rand(0, TAU);
     this.loveAng = undefined;
+    this.lockAngle = null;
+    this.charge = 0;
     this.nid = 0;
     const bonus = Math.max(0, Math.floor(scale - 1));
     const sm = 1 + Math.min(2.2, (scale - 1) * 0.14);
@@ -1038,6 +1060,7 @@ class Enemy {
       sniper: { r: 13, hp: 2, speed: rand(40, 60), score: 260 },
       block: { r: 22, hp: 6, speed: rand(32, 48), score: 280 },
       swarm: { r: 9, hitR: 12, hp: 1, speed: rand(150, 190), score: 70 },
+      summoner: { r: 21, hitR: 19, hp: 4, speed: 72, score: 310 },
     };
     const st = stats[type] || stats.chaser;
     this.r = st.r;
@@ -1045,10 +1068,12 @@ class Enemy {
     this.hp = st.hp + (type === "swarm" ? 0 : bonus);
     this.speed = st.speed * sm;
     this.score = st.score;
+    if (type === "summoner") this.cool = 2.8;
     return this;
   }
   shoot(bullets, angle, speed, color, radius) {
     const b = spawnPooledBullet(null, this.x, this.y, angle, speed, false, color || this.color, 14);
+    if (this.type === "sniper") b.source = "Tiro de cerco";
     if (radius) b.r = radius;
     bullets.push(b);
   }
@@ -1073,7 +1098,7 @@ class Enemy {
     }
     wrap(this, w, h, this.r);
   }
-  update(dt, w, h, player, bullets, hearts) {
+  update(dt, w, h, player, bullets, hearts, squad) {
     if (hearts) {
       this.cruiseLove(dt, w, h, hearts);
       return;
@@ -1098,15 +1123,41 @@ class Enemy {
         this.cool = rand(1.1, 1.7);
         for (let i = -1; i <= 1; i++) this.shoot(bullets, this.angle + i * 0.35, 220, this.color, 3.2);
       }
+    } else if (this.type === "summoner") {
+      // O hexágono aberto anuncia o par de caças. Derrubá-lo cancela a próxima leva.
+      this.cool -= dt;
+      if (this.cool > 0.95) {
+        const step = d > 345 ? this.speed : d < 225 ? -this.speed : 0;
+        this.x += Math.cos(this.angle) * step * dt;
+        this.y += Math.sin(this.angle) * step * dt;
+      }
+      this.x = Math.max(this.r, Math.min(w - this.r, this.x));
+      this.y = Math.max(this.r, Math.min(h - this.r, this.y));
+      if (this.cool <= 0 && squad) {
+        this.cool = 6;
+        for (let side = -1; side <= 1 && squad.length < 10; side += 2) {
+          spawnPooledEnemy(squad, this.x, this.y + side * 18, "swarm", this.scale);
+        }
+      }
     } else if (this.type === "sniper") {
-      const want = 420;
+      if (this.charge > 0) {
+        this.angle = this.lockAngle;
+        this.charge -= dt;
+        if (this.charge <= 0) {
+          this.shoot(bullets, this.lockAngle, 460, "#fff6c2", 2.2);
+          this.cool = rand(1.35, 1.85);
+          this.lockAngle = null;
+        }
+        return;
+      }
+      const want = Math.min(420, Math.min(w, h) * 0.55);
       const step = d > want ? this.speed : d < want - 80 ? -this.speed * 0.8 : 0;
       this.x += Math.cos(this.angle) * step * dt;
       this.y += Math.sin(this.angle) * step * dt;
       this.cool -= dt;
-      if (this.cool <= 0 && d < 720) {
-        this.cool = rand(1.6, 2.3);
-        this.shoot(bullets, this.angle, 460, "#fff6c2", 2.2);
+      if (this.cool <= 0 && d < 720 && this.x > 0 && this.x < w && this.y > 0 && this.y < h) {
+        this.lockAngle = this.angle;
+        this.charge = 0.8;
       }
     } else if (this.type === "block") {
       this.x += Math.cos(this.angle) * this.speed * dt;
@@ -1170,6 +1221,14 @@ class Enemy {
       ctx.lineTo(0, r * 0.42);
       ctx.lineTo(-r * 0.95, r * 0.65);
       ctx.lineTo(-r * 0.72, -r * 0.15);
+    } else if (this.type === "summoner") {
+      for (let i = 0; i < 6; i++) {
+        const a = i * TAU / 6;
+        ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.moveTo(8, 0);
+      ctx.arc(0, 0, 8, 0, TAU);
     } else if (this.type === "sniper") {
       const d = r * 0.92;
       ctx.moveTo(0, -d);
@@ -1201,6 +1260,20 @@ class Enemy {
     ctx.lineWidth = this.type === "block" ? 3 : 2;
     this.traceShape(ctx);
     ctx.stroke();
+    if (this.type === "sniper" && this.charge > 0) {
+      ctx.strokeStyle = "#ff9864";
+      ctx.globalAlpha = 0.9 - this.charge * 0.5;
+      ctx.setLineDash([14, 9]);
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(1104, 0);
+      ctx.stroke();
+    } else if (this.type === "summoner" && this.cool <= 0.95) {
+      ctx.strokeStyle = "#ffb85e";
+      ctx.beginPath();
+      ctx.arc(0, 0, 26 + Math.max(0, this.cool) * 12, 0, TAU);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }
@@ -1291,10 +1364,10 @@ function shipBlurb(spec) {
   const ms = s.fireRateMs > 0 ? s.fireRateMs : Math.round((s.gap || 0.2) * 1000);
   const dmg = s.bulletDmg;
   const shots = s.shots || 1;
-  if (s.id === "dardo") return "Metralhadora frágil. " + ms + " ms, " + dmg + " de dano, projétil +50% vel. T: vértices.";
-  if (s.id === "bastiao") return "Tank. " + shots + " tiros retos, " + ms + " ms, " + dmg + " de dano cada. T: rajada hex (vértices).";
-  const shotWord = shots === 1 ? "tiro reto" : "tiros retos";
-  return "Equilibrada. " + shots + " " + shotWord + ", " + ms + " ms, " + dmg + " de dano. T: rajada + vértices.";
+  const stats = `${s.hp} de vida · ${shots} × ${dmg} de dano a cada ${ms} ms`;
+  if (s.id === "dardo") return "Ágil e frágil. A metralhadora exige mira constante. " + stats;
+  if (s.id === "bastiao") return "Blindagem pesada. Dois canhões de curto alcance. " + stats;
+  return "Versátil. Perfura rochas e encadeia acertos. " + stats;
 }
 
 const SHIP_ROSTER = [
@@ -1435,20 +1508,23 @@ class Player {
     this.starBlessing = 0;
     this.comboGuardReady = 0;
     this.survivalScoreAcc = 0;
+    this.lastDamageSource = "";
+    this.damageFlash = 0;
+    this.beamSoundLeft = 0;
+    this.muzzle = 0;
+    this.healFlash = 0;
   }
   update(dt, input, w, h) {
     this.comboGuardReady = Math.max(0, this.comboGuardReady - dt);
-    const acc = this.acc;
-    const max = this.maxSpeed;
-    this.vx += input.move.x * acc * dt;
-    this.vy += input.move.y * acc * dt;
-    this.vx *= Math.pow(0.08, dt);
-    this.vy *= Math.pow(0.08, dt);
-    const sp = Math.hypot(this.vx, this.vy);
-    if (sp > max) {
-      this.vx = (this.vx / sp) * max;
-      this.vy = (this.vy / sp) * max;
-    }
+    // A posição do analógico define a velocidade desejada, inclusive ao soltar.
+    const weight = this.shipId === "bastiao" ? 0.7 : this.shipId === "dardo" ? 1.65 : 1.45;
+    const dx = input.move.x * this.maxSpeed - this.vx;
+    const dy = input.move.y * this.maxSpeed - this.vy;
+    const braking = !input.move.x && !input.move.y;
+    const step = this.acc * weight * (braking ? 1.55 : 1) * dt;
+    const fraction = Math.min(1, step / (Math.hypot(dx, dy) || 1));
+    this.vx += dx * fraction;
+    this.vy += dy * fraction;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     wrap(this, w, h, this.r);
@@ -1456,9 +1532,14 @@ class Player {
     this.rapid = Math.max(0, this.rapid - dt);
     this.shield = Math.max(0, this.shield - dt);
     this.multi = Math.max(0, this.multi - dt);
-    this.cool = Math.max(0, this.cool - dt);
+    this.cool = this.cool > 0 ? this.cool - dt : 0;
+    this.muzzle = Math.max(0, this.muzzle - dt);
+    this.healFlash = Math.max(0, this.healFlash - dt);
+    this.damageFlash = Math.max(0, this.damageFlash - dt);
+    this.beamSoundLeft = Math.max(0, this.beamSoundLeft - dt);
   }
   heal(n) {
+    if (this.hp < this.maxHp) this.healFlash = 0.4;
     this.hp = Math.min(this.maxHp, this.hp + n);
   }
   hurt(n) {
@@ -1468,16 +1549,41 @@ class Player {
       this.iframes = 0.35;
       return { hull: false, shield: true };
     }
-    this.hp -= n;
+    this.hp = Math.max(0, this.hp - n);
+    this.damageFlash = 0.22;
     this.iframes = 1.05;
     return { hull: true, shield: false };
   }
   draw(ctx) {
     ctx.save();
     ctx.translate(this.x, this.y);
+    const reduced = typeof window !== "undefined" && window.GameReducedMotion;
+    if (this.iframes > 0 || this.damageFlash > 0 || this.healFlash > 0) {
+      const arc = this.iframes > 0 ? this.iframes / 1.05 : 1;
+      ctx.strokeStyle = this.damageFlash > 0 ? "#ff536b" : this.healFlash > 0 ? "#7cffb2" : "#f1faff";
+      ctx.lineWidth = this.damageFlash > 0 ? 3 : 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, this.r + 6, -Math.PI / 2, TAU * arc - Math.PI / 2);
+      ctx.stroke();
+    }
     ctx.rotate(this.aim);
-    if (this.iframes > 0 && ((this.iframes * 18) | 0) % 2 === 0) ctx.globalAlpha = 0.35;
     const stroke = this.pilotColor || this.color;
+    const flash = this.muzzle / 0.065;
+    const twin = this.shipId === "bastiao";
+    ctx.save();
+    if (flash > 0) {
+      const nose = this.r + (twin ? 0 : 4);
+      ctx.fillStyle = reduced ? stroke : "#f4fcff";
+      for (let i = twin ? -1 : 0; i <= (twin ? 1 : 0); i += 2) {
+        const y = i * 7;
+        ctx.beginPath();
+        ctx.moveTo(nose, y - 3);
+        ctx.lineTo(nose + (reduced ? 4 : 13 * flash), y);
+        ctx.lineTo(nose, y + 3);
+        ctx.fill();
+      }
+      if (!reduced) ctx.translate(-flash * (twin ? 3 : 1.6), 0);
+    }
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 2.8;
     ctx.shadowColor = stroke;
@@ -1504,18 +1610,22 @@ class Player {
       ctx.lineTo(-r * 0.85, -r * 0.75);
     }
     ctx.closePath();
+    ctx.fillStyle = this.damageFlash > 0 ? "#86243c" : "#0a2030";
+    ctx.fill();
     ctx.stroke();
     ctx.shadowBlur = 0;
     ctx.strokeStyle = this.pilotRing || "rgba(255,255,255,0.55)";
     ctx.lineWidth = 1.2;
     ctx.stroke();
+    ctx.restore();
     if (this.shield > 0) {
       const bless = this.starBlessing > 0;
       ctx.strokeStyle = bless ? "rgba(255,105,180,0.85)" : "rgba(124,255,178,0.7)";
       ctx.shadowColor = bless ? "#da70d6" : "transparent";
       ctx.shadowBlur = bless ? 14 : 0;
       ctx.beginPath();
-      ctx.arc(0, 0, 22, 0, TAU);
+      ctx.lineWidth = 2;
+      ctx.arc(0, 0, this.r + 10, 0, TAU);
       ctx.stroke();
       ctx.shadowBlur = 0;
     }

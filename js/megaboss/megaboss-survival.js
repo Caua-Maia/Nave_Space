@@ -10,6 +10,9 @@ const SurvivalMega = (() => {
   const COMBO_GRACE = 8;
   const COMBO_TIMER_MAX = 2.1;
   const MAX_PHASE = 3;
+  // Três rodadas de oito nós na Órbita já exigem quase 90 s a 50 de dano/s.
+  const MAX_HP_SCALE = 1.55;
+  const VITAL_GROWTH = 0.1;
 
   const CATALOG = {
     titan: {
@@ -54,7 +57,7 @@ const SurvivalMega = (() => {
     },
   };
 
-  const ROTATION = ["titan", "prisma", "orbita", "muralha", "olho"];
+  const ROTATION = ["titan", "prisma", "orbita", "muralha", "olho"].filter(id => CATALOG[id].implemented);
 
   let defeatedCount = 0;
   let phase = 1;
@@ -81,28 +84,28 @@ const SurvivalMega = (() => {
     const wv = Math.max(1, wave | 0);
     const waveM = 0.7 + (wv - 1) * 0.03;
     const cycleM = 1 + Math.max(0, cycle) * 0.1;
-    const m = waveM * cycleM;
+    const m = Math.min(MAX_HP_SCALE, waveM * cycleM);
     boss.maxCoreHp = Math.round(boss.maxCoreHp * m);
     boss.coreHp = boss.maxCoreHp;
     if (boss.hpMax != null) boss.hpMax = boss.maxCoreHp;
     if (boss.hpCurrent != null) boss.hpCurrent = boss.coreHp;
     boss.score = Math.round(boss.score * m);
     (boss.weakSpots || []).forEach((s) => {
-      const base = s.maxHp;
-      s.maxHp = Math.round(base * m);
+      s.phaseOneHp = Math.round(s.maxHp * m);
+      s.maxHp = s.phaseOneHp;
       s.hp = s.maxHp;
     });
-    boss.patternScale = 1 + cycle * 0.08 + wv * 0.012;
+    boss.patternScale = Math.min(1.6, 1 + cycle * 0.08 + wv * 0.012);
     boss.telegraphScale = telegraphMul();
   }
 
   function respawnVitals(boss, phaseNum) {
-    const m = 1 + (phaseNum - 1) * 0.22;
+    const m = 1 + (phaseNum - 1) * VITAL_GROWTH;
     boss.weakSpots.forEach((s) => {
-      const baseMax = s.maxHp / (phaseNum > 1 ? 1 + (phaseNum - 2) * 0.22 : 1);
-      const maxHp = Math.round(Math.max(40, baseMax) * m);
-      s.maxHp = maxHp;
-      s.hp = maxHp;
+      if (s.phaseOneHp == null) s.phaseOneHp = s.maxHp;
+      s.maxHp = Math.round(s.phaseOneHp * m);
+      s.hp = s.maxHp;
+      s.hitIframes = 0;
       s.alive = true;
     });
     boss.shieldActive = true;
@@ -120,9 +123,11 @@ const SurvivalMega = (() => {
   }
 
   function anchorY(typeId, h) {
-    if (typeId === "prisma") return h * 0.28;
     if (typeId === "orbita") return h * 0.48;
-    return h * 0.22;
+    const dpr = typeof window !== "undefined" ? window.GameDpr || 1 : 1;
+    const top = 88 * dpr;
+    if (typeId === "prisma") return Math.min(h * 0.35, Math.max(top + 112, h * 0.28));
+    return Math.min(h * 0.3, Math.max(top + 86, h * 0.22));
   }
 
   function createInstance(typeId, x, y, cycle, viewportW, viewportH, wave) {

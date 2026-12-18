@@ -1,8 +1,9 @@
-const CACHE = "space-survivor-v79";
+const CACHE = "space-survivor-v86";
 const BASE = new URL("./", self.location);
 const FILES = [
   "",
   "index.html",
+  "feedback.html",
   "css/style.css",
   "js/features.js",
   "js/audio.js",
@@ -27,6 +28,7 @@ const FILES = [
   "js/game/game-hud.js",
   "js/game/game-collide.js",
   "js/game/game-spawn.js",
+  "js/game/game-upgrades.js",
   "js/game.js",
   "js/main.js",
   "manifest.json",
@@ -34,25 +36,14 @@ const FILES = [
   "icons/icon-512.png",
 ];
 
-const ASSETS = FILES.map((file) => new URL(file, BASE).href);
+const ASSETS = new Set(FILES.map((file) => new URL(file, BASE).href));
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) =>
-        Promise.all(
-          ASSETS.map((url) =>
-            fetch(url, { cache: "reload" })
-              .then((response) => {
-                if (!response.ok) return null;
-                return cache.put(url, response);
-              })
-              .catch(() => null)
-          )
-        )
-      )
-      .then(() => self.skipWaiting())
+    // Uma falha preserva a versão anterior. Atualizações aguardam o fechamento das abas.
+    caches.open(CACHE).then((cache) =>
+      cache.addAll(Array.from(ASSETS, (url) => new Request(url, { cache: "reload" })))
+    )
   );
 });
 
@@ -60,35 +51,25 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys
+        .filter((key) => /^space-survivor-v\d+$/.test(key) && key !== CACHE)
+        .map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
-
-function isFreshBootAsset(url) {
-  const p = url.pathname;
-  if (p.endsWith("/")) return true;
-  return /\.(?:js|html)$/i.test(p) || p.endsWith("sw.js");
-}
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  const freshFirst = isFreshBootAsset(url);
-
+  // O pré-cache usa caminhos canônicos. Nunca guardar parâmetros de desbloqueio.
+  url.search = "";
+  if (!ASSETS.has(url.href)) return;
   event.respondWith(
-    fetch(event.request, freshFirst ? { cache: "no-cache" } : undefined)
-      .then((response) => {
-        if (response && response.status === 200 && response.type === "basic") {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      })
-      .catch(() =>
-        caches.match(event.request).then((cached) => cached || caches.match(new URL("index.html", BASE).href))
-      )
+    fetch(event.request, { cache: "no-cache" }).catch(async () => {
+      const cache = await caches.open(CACHE);
+      return (await cache.match(url.href)) || Response.error();
+    })
   );
 });

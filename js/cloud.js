@@ -81,7 +81,7 @@ const Cloud = (() => {
   }
 
   function isRunId(id) {
-    return UUID_RE.test(String(id || ""));
+    return typeof id === "string" && UUID_RE.test(id);
   }
 
   /**
@@ -236,7 +236,18 @@ const Cloud = (() => {
     writePending(readPending().filter((p) => p.runId !== runId));
   }
 
-  function sendScore(payload) {
+  function validScore(payload, runId) {
+    return payload.p_run_id === runId && typeof payload.p_name === "string" &&
+      Save.normalizeName(payload.p_name) === payload.p_name &&
+      Number.isSafeInteger(payload.p_score) && payload.p_score >= 0 &&
+      Number.isSafeInteger(payload.p_wave) && payload.p_wave > 0 &&
+      Number.isSafeInteger(payload.p_play_seconds) && payload.p_play_seconds >= 0 &&
+      Object.keys(payload).length === 5;
+  }
+
+  function sendScore(payload, runId) {
+    // A fila vem do armazenamento local. Validar também o reenvio antes da RPC.
+    if (!validScore(payload, runId)) return Promise.resolve({ ok: false, reason: "input_invalid", final: false, local: true });
     return rpc("submit_score", payload).then((r) => {
       if (r.kind === "json") {
         const body = r.body || {};
@@ -256,20 +267,20 @@ const Cloud = (() => {
    */
   function submitRun(runId, entry) {
     if (!isRunId(runId)) return Promise.resolve({ ok: false, reason: "no_run", final: true });
-    const name = Save.normalizeName(entry && entry.name);
+    const name = entry && typeof entry.name === "string" && Save.normalizeName(entry.name);
     if (!name) return Promise.resolve({ ok: false, reason: "name_invalid", final: false });
     if (!configured()) return Promise.resolve({ ok: false, reason: "network", final: false });
     const payload = {
       p_run_id: runId,
       p_name: name,
-      p_score: Math.max(0, Math.floor(Number(entry.score) || 0)),
-      p_wave: Math.max(1, Math.floor(Number(entry.wave) || 1)),
-      p_play_seconds: Math.max(0, Math.floor(Number(entry.playSeconds) || 0)),
+      p_score: entry.score,
+      p_wave: entry.wave,
+      p_play_seconds: Number.isFinite(entry.playSeconds) ? Math.floor(entry.playSeconds) : null,
     };
-    return sendScore(payload)
+    return sendScore(payload, runId)
       .then((r) => {
         if (r.retry) keepPending(runId, payload);
-        else dropPending(runId);
+        else if (!r.local) dropPending(runId);
         return { ok: r.ok, reason: r.reason, final: r.final };
       })
       .catch(() => ({ ok: false, reason: "network", final: false }));
@@ -284,7 +295,7 @@ const Cloud = (() => {
     return Promise.all(
       list.map((p) =>
         Number(p.until) > now
-          ? sendScore(p.payload)
+          ? sendScore(p.payload, p.runId)
               .then((r) => ({ runId: p.runId, ok: r.ok, reason: r.reason }))
               .catch(() => ({ runId: p.runId, ok: false, reason: "network" }))
           : Promise.resolve({ runId: p.runId, ok: false, reason: "run_expired" })

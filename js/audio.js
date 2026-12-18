@@ -3,12 +3,14 @@ const AudioFx = (() => {
   let master = null;
   let started = false;
   let volume = 0.7;
+  let musicVolume = 0.5;
   let wantMusic = false;
   let music = null;
   let warningTimer = 0;
   let beamGain = null;
   let beamOsc = null;
   let beamNoise = null;
+  let lastImpact = -1;
 
   function ensure() {
     if (started) return;
@@ -25,8 +27,8 @@ const AudioFx = (() => {
   function startMusic() {
     if (!started || music) return;
     const g = ctx.createGain();
-    g.gain.value = 0.35;
-    g.connect(master);
+    g.gain.value = musicVolume * 0.09;
+    g.connect(ctx.destination);
     const low = ctx.createOscillator();
     const high = ctx.createOscillator();
     low.type = "sine";
@@ -91,8 +93,29 @@ const AudioFx = (() => {
       if (wantMusic) startMusic();
       else stopMusic();
     },
-    shoot() {
-      beep(880, 0.06, "square", 0.12);
+    setMusicVolume(percent) {
+      musicVolume = Math.max(0, Math.min(100, percent)) / 100;
+      if (music) music.g.gain.setTargetAtTime(musicVolume * 0.09, ctx.currentTime, 0.02);
+    },
+    shoot(ship) {
+      if (ship === "dardo") beep(1240, 0.036, "triangle", 0.14);
+      else if (ship === "bastiao") {
+        beep(180, 0.155, "sawtooth", 0.16);
+        beep(360, 0.075, "triangle", 0.18);
+      } else beep(880, 0.06, "square", 0.105);
+    },
+    impact() {
+      if (!started || ctx.currentTime - lastImpact < 0.055) return;
+      lastImpact = ctx.currentTime;
+      beep(315, 0.045, "triangle", 0.12);
+    },
+    phase() {
+      beep(330, 0.26, "triangle", 0.28);
+      beep(495, 0.32, "sine", 0.16);
+    },
+    critical() {
+      beep(1560, 0.085, "sine", 0.17);
+      beep(1040, 0.095, "triangle", 0.12);
     },
     hit() {
       beep(140, 0.18, "sawtooth", 0.28);

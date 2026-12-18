@@ -1,10 +1,12 @@
 # Dual-Stick Space Survivor
 
-Jogo 2D estilo Asteroids + twin-stick shooter. Roda no navegador (Chrome / Edge).
+Shooter espacial twin-stick com evolução roguelite. O modo Sobrevivência roda em Canvas 2D no Chrome e no Edge, com teclado e mouse, controle ou toque.
+
+[Guia de teste e divulgação](docs/DIVULGACAO.md) · [Validação da v86](docs/roadmap/ASTRA-VALIDACAO.md) · [Vídeo de combate](docs/media/combate.webm)
 
 ## Jogar online (desktop)
 
-Depois de ativar o GitHub Pages (Settings → Pages → **GitHub Actions**), o Stage 2 fica em:
+O endereço configurado para o GitHub Pages é o seguinte. A versão local pode estar à frente da publicada.
 
 **https://caua-maia.github.io/Nave_Space/**
 
@@ -16,16 +18,18 @@ Remediação em etapas (arquitetura, ranking, testes): [docs/roadmap/REMEDIACAO.
 
 ## Como jogar (local)
 
-1. Dê um duplo clique em `index.html` **ou** sirva a pasta:
+1. Para testar a versão pública com a Área DEV oculta e suporte offline, sirva o pacote por HTTP na máquina local.
 
 ```powershell
-cd "c:\Users\Force\Downloads\Projetos\Game"
-python -m http.server 8080
+cd "C:\Users\Force\Downloads\Nave_Space"
+node scripts/package-web.mjs
+python -m http.server 8080 --bind 127.0.0.1 --directory _site
 ```
 
-2. Abra `http://localhost:8080`
-3. Clique uma vez na janela do jogo (o navegador só libera o gamepad depois de um gesto)
-4. Conecte o DualShock 4 por USB ou Bluetooth e aperte qualquer botão
+2. Abra `http://127.0.0.1:8080`
+3. Entre, escolha Sobrevivência e selecione uma nave. Para usar um controle, conecte-o por USB ou Bluetooth e aperte um botão.
+
+Também é possível abrir `index.html` diretamente para um teste rápido. O service worker requer localhost ou HTTPS. Para usar sua configuração DEV, sirva a raiz do projeto no loopback sem o argumento `--directory _site`.
 
 ### DualShock 4
 
@@ -34,37 +38,62 @@ python -m http.server 8080
 | Analógico esquerdo | Move a nave 360° |
 | Analógico direito | Mira |
 | R2 (ou empurrar o direito) | Atira |
+| L2 | Dissipa projéteis próximos |
 | Options | Pausa |
 | X | Iniciar / reiniciar |
 
 ### Teclado
 
-WASD move, mouse mira, clique ou Espaço atira, Esc pausa, Enter inicia.
+WASD ou setas movem, o mouse mira, clique ou Espaço atira e Esc pausa. Q ou clique direito dispara o pulso defensivo. Na primeira partida, mire na rocha pequena à direita e colete o R para acelerar os tiros.
+
+### Celular
+
+O analógico esquerdo move e o direito mira e atira. Toque em Pulso para dissipar tiros próximos. O menu de opções permite mudar a posição dos controles, ajustar o HUD e reduzir o movimento.
+
+### Melhorias e pinturas
+
+Na onda 2, na 5 e depois a cada quatro ondas, a partida pausa para você escolher entre três melhorias disponíveis. Use 1, 2 ou 3, clique ou toque. R troca as opções até duas vezes por partida. Você também pode recusar. Ao reiniciar, a nave volta ao equipamento inicial.
+
+O resultado da Sobrevivência paga 1 crédito por alcançar a onda 2, mais 1 pela onda 4 e 2 por megaboss derrotado. A primeira chegada à onda 4 dá mais 2. Sair pelo menu abandona a partida. No hangar, Aurora custa 3 e Violeta custa 6. As pinturas ficam neste navegador e só mudam a aparência.
+
+## Testes locais
+
+Com Node 22+ e Chrome instalado, execute a partir da raiz no PowerShell. O Playwright fica fora dos arquivos do jogo. Os testes de navegador usam perfis descartáveis e simulam o Supabase offline.
+
+```powershell
+node tests/self-check.mjs
+node scripts/package-web.mjs
+$pw = Join-Path $env:TEMP "astra-browser"
+npm install --prefix $pw --no-save --no-package-lock --ignore-scripts playwright-core@1.62.1
+$env:NODE_PATH = Join-Path $pw "node_modules"
+$env:SMOKE_ARTIFACTS = ".playwright-mcp/smoke"
+$env:SMOKE_ROOT = "_site"
+node tests/browser-smoke.mjs
+$env:SMOKE_BROWSER = "msedge"
+node tests/browser-smoke.mjs
+```
+
+O [relatório de combate](docs/roadmap/ASTRA-CICLO-1.md) descreve a primeira rodada. A [validação da v86](docs/roadmap/ASTRA-VALIDACAO.md) inclui os testes opcionais de 890 segundos simulados e de carga móvel. Para reverter uma publicação, use o workflow Pages sobre uma branch de correção baseada na última revisão aprovada, com nova versão de cache. Valide o smoke antes de liberar e reabra todas as abas para ativar a atualização.
 
 ## O que já está no jogo
 
 - Movimento livre + wrap de tela (sai de um lado, entra no outro)
 - Meteoros que se partem em pedaços menores
-- Inimigos perseguidores e atiradores (depois da onda inicial)
+- Perseguidores e atiradores já na primeira onda, além de invocadores, unidades de cerco e drones
 - Combo / multiplicador de pontuação
 - Vida, i-frames, game over, save e ranking (`localStorage` + Supabase)
-- Conta por `pilotId` (UUID), nomes iguais diferenciados no top 10 (`Nome #XXXX`)
-- Power-ups: tiro rápido, escudo, triplo
+- Identidade local por `pilotId`. O ranking global usa a sessão anônima e identifica nomes iguais com uma etiqueta
+- Tiro rápido (R), escudo (E), rajada (T) e cura (+)
+- Dez melhorias combináveis e três megabosses em rotação
 - Partículas, shake, rumble (se o Chrome permitir)
 - Sons procedurais (Web Audio)
 
-## O que falta (próximos passos)
+## Antes do lançamento
 
-- **Arte e música de verdade** — sprites, explosões e trilha (hoje é vetor + beeps)
-- **Balanceamento de bosses / campanha** — testes manuais contínuos
-- **Godot / build desktop** — o projeto é HTML5; não há `.exe` nem projeto Godot
-- **DS4Windows** — só se o Chrome não listar o pad (Steam Input / DS4Windows em modo XInput ajuda)
-- **Teste real no seu DualShock 4** — mapeamento extra de eixos 2/5 já está no código, mas precisa validar no hardware
-- **Mobile / toque** — sticks virtuais em evolução (`touch.js`)
-- **Anti-cheat forte** — validação leve na nuvem; competição séria exigiria Edge Function
+Ainda faltam partidas com jogadores, controle e aparelho Android físicos, validação do ranking em homologação e uma execução remota do workflow. História e Dois Pilotos continuam desligados. Para preparar os arquivos do Capacitor, rode `npm.cmd --prefix mobile run sync:www`. Essa etapa gera `mobile/www` e não produz o APK.
 
 ### Ranking e nuvem
 
 - Local: `space-survivor-save-v3` · Global: Supabase (`js/cloud.js`)
 - Ranking global por sessão anônima + RPCs (`start_run`/`submit_score`/`get_leaderboard`): ver [docs/supabase/LEIA-ME.md](docs/supabase/LEIA-ME.md). Os SQL antigos estão em `docs/supabase/_obsoleto/` (não rodar)
-- Detalhes: [docs/guias/PILOT-ID-ETAPAS.md](docs/guias/PILOT-ID-ETAPAS.md)
+- O [histórico de pilotId](docs/guias/PILOT-ID-ETAPAS.md) cobre a identidade local. Para as regras atuais da nuvem, siga o contrato acima.

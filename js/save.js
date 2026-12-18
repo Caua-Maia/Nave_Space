@@ -2,10 +2,58 @@ const Save = (() => {
   const KEY = "space-survivor-save-v3";
   const OLD_KEYS = ["space-survivor-save-v2", "space-survivor-save-v1"];
   const MAX_BOARD = 10;
+  const paints = [
+    { id: "original", name: "Original", color: "", cost: 0 },
+    { id: "aurora", name: "Aurora", color: "#72ffbf", cost: 3 },
+    { id: "violeta", name: "Violeta", color: "#bd9bff", cost: 6 },
+  ];
+
+  function career(raw) {
+    const owned = paints.filter(p => !p.cost || (Array.isArray(raw?.owned) && raw.owned.includes(p.id))).map(p => p.id);
+    return {
+      credits: Number.isSafeInteger(raw?.credits) ? Math.max(0, raw.credits) : 0,
+      bestWave: Number.isSafeInteger(raw?.bestWave) ? Math.max(0, raw.bestWave) : 0,
+      owned,
+      paint: owned.includes(raw?.paint) ? raw.paint : "original",
+    };
+  }
+
+  function rewardFlight(wave, megas) {
+    const data = load();
+    const c = data.career;
+    const bonus = c.bestWave < 4 && wave >= 4 ? 2 : 0;
+    const earned = Number(wave >= 2) + Number(wave >= 4) + 2 * megas + bonus;
+    c.bestWave = Math.max(c.bestWave, wave);
+    c.credits += earned;
+    write(data);
+    return { earned, bonus, credits: c.credits };
+  }
+
+  function equipPaint(id) {
+    const item = paints.find(p => p.id === id);
+    if (!item) return false;
+    const data = load();
+    const c = data.career;
+    if (!c.owned.includes(id)) {
+      if (c.credits < item.cost) return false;
+      c.credits -= item.cost;
+      c.owned.push(id);
+    }
+    c.paint = id;
+    write(data);
+    return true;
+  }
 
   function defaultOptions() {
     return {
       volume: 70,
+      musicVolume: 50,
+      reduceMotion: false,
+      contrast: false,
+      hudScale: 100,
+      textScale: 100,
+      fireMode: "hold",
+      pulseKey: "KeyQ",
       music: false,
       vibrate: true,
       stickSize: "m",
@@ -52,6 +100,13 @@ const Save = (() => {
     const volume = Number(src.volume);
     return {
       volume: Number.isFinite(volume) ? Math.max(0, Math.min(100, volume)) : base.volume,
+      musicVolume: Number.isFinite(src.musicVolume) ? Math.max(0, Math.min(100, src.musicVolume)) : base.musicVolume,
+      reduceMotion: src.reduceMotion === true,
+      contrast: src.contrast === true,
+      hudScale: [90, 115].includes(src.hudScale) ? src.hudScale : 100,
+      textScale: [115, 130].includes(src.textScale) ? src.textScale : 100,
+      fireMode: src.fireMode === "toggle" ? "toggle" : "hold",
+      pulseKey: ["KeyE", "ShiftLeft"].includes(src.pulseKey) ? src.pulseKey : "KeyQ",
       music: src.music === true,
       vibrate: src.vibrate !== false,
       stickSize: src.stickSize === "p" || src.stickSize === "g" ? src.stickSize : "m",
@@ -88,56 +143,67 @@ const Save = (() => {
     return s.slice(-4).toUpperCase();
   }
 
-  function blank() {
-    return {
-      pilotId: newPilotId(),
-      name: "",
-      shipId: "lanca",
-      story: { nextStage: 1, campaignScore: 0, cleared: 0 },
-      survivalBoard: [],
-      storyBoard: [],
-      session: null,
-      options: defaultOptions(),
-    };
-  }
-
-  function packFromRaw(data) {
-    const base = blank();
-    const src = data && typeof data === "object" ? data : {};
+  function packFromRaw(src) {
     return {
       pilotId: normalizePilotId(src.pilotId) || newPilotId(),
       name: typeof src.name === "string" ? src.name.slice(0, 16) : "",
       shipId: src.shipId === "dardo" || src.shipId === "bastiao" ? src.shipId : "lanca",
-      story: { ...base.story, ...(src.story || {}) },
+      story: { nextStage: 1, campaignScore: 0, cleared: 0, ...(src.story || {}) },
       survivalBoard: Array.isArray(src.survivalBoard) ? src.survivalBoard : [],
       storyBoard: Array.isArray(src.storyBoard) ? src.storyBoard : [],
       session: src.session && src.session.v === 2 ? src.session : null,
       options: mergeOptions(src.options),
+      career: career(src.career),
     };
   }
 
-  function wipeLegacy() {
-    try {
-      OLD_KEYS.forEach((k) => localStorage.removeItem(k));
-    } catch (err) {}
-  }
+  // Se o navegador bloquear o armazenamento, o piloto continua jogando nesta aba.
+  let persistent = true;
+  let lastRaw = null;
 
-  function load() {
-    wipeLegacy();
+  function parseSave(raw) {
     try {
-      const raw = localStorage.getItem(KEY);
-      if (!raw) return blank();
       const data = JSON.parse(raw);
-      const packed = packFromRaw(data);
-      if (!normalizePilotId(data.pilotId)) write(packed);
-      return packed;
+      return data && typeof data === "object" && !Array.isArray(data) ? data : null;
     } catch {
-      return blank();
+      return null;
     }
   }
 
+  function load() {
+    let data;
+    try {
+      const raw = persistent ? localStorage.getItem(KEY) : lastRaw;
+      data = parseSave(raw);
+      if (data) {
+        lastRaw = raw;
+        const packed = packFromRaw(data);
+        if (!normalizePilotId(data.pilotId)) write({ ...data, pilotId: packed.pilotId });
+        return packed;
+      }
+      // Nunca sobrescreve um v3 ilegível. Mantém também os originais v2 e v1.
+      if (raw !== null) persistent = false;
+      for (const key of OLD_KEYS) {
+        data = parseSave(localStorage.getItem(key));
+        if (data) break;
+      }
+    } catch {
+      persistent = false;
+      data = parseSave(lastRaw);
+    }
+    const packed = packFromRaw(data || {});
+    write(packed);
+    return packed;
+  }
+
   function write(data) {
-    localStorage.setItem(KEY, JSON.stringify(data));
+    lastRaw = JSON.stringify(data);
+    if (!persistent) return;
+    try {
+      localStorage.setItem(KEY, lastRaw);
+    } catch {
+      persistent = false;
+    }
   }
 
   // Mesma regra de private.e3_normalize_name no servidor (E3): NFC, espaços colapsados,
@@ -249,6 +315,10 @@ const Save = (() => {
 
   return {
     load,
+    paints,
+    rewardFlight,
+    equipPaint,
+    isPersistent: () => persistent,
     getPilotId,
     pilotTag,
     setName,

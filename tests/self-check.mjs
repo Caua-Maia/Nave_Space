@@ -5,6 +5,7 @@
  */
 import { readFileSync, existsSync, writeFileSync, mkdtempSync, cpSync, rmSync } from "fs";
 import { spawnSync } from "child_process";
+import assert from "node:assert/strict";
 import { tmpdir } from "os";
 import vm from "vm";
 import { createHash } from "crypto";
@@ -87,6 +88,53 @@ try {
   else ok("Versão do cache alinhada (v" + c[1] + ")");
 } catch (err) {
   fail("T2 " + (err.message || String(err)));
+}
+
+// Um primeiro acesso online deve bastar para o próximo boot offline, inclusive em subpasta.
+try {
+  const location = new URL("https://example.test/Nave_Space/sw.js");
+  const handlers = {};
+  const paths = new Set();
+  const deleted = [];
+  const cache = {
+    async addAll(requests) {
+      for (const req of requests) paths.add(req.url);
+    },
+    async match(url) {
+      return paths.has(url) ? new Response(url) : undefined;
+    },
+  };
+  const caches = {
+    open: async () => cache,
+    keys: async () => ["outro-app", "space-survivor-v1", cacheName],
+    delete: async (key) => deleted.push(key),
+  };
+  const self = { location, addEventListener: (type, fn) => { handlers[type] = fn; }, clients: { claim() {} } };
+  const fetch = async () => { throw new Error("offline"); };
+  const cacheName = vm.runInNewContext(swSrc + "\nCACHE", { self, caches, fetch, URL, Request, Response });
+  async function dispatch(type, request) {
+    let response;
+    const take = (p) => { response = p; };
+    handlers[type]({ waitUntil: take, respondWith: take, request });
+    return response;
+  }
+  await dispatch("install");
+  await dispatch("activate");
+  assert.deepEqual(deleted, ["space-survivor-v1"]);
+  const assets = [...indexHtml.matchAll(/(?:src|href)="([^"]+\.(?:js|css)\?v=\d+)"/g)].map((m) => m[1]);
+  for (const file of ["./", "index.html", ...assets]) {
+    const request = new Request(new URL(file, location));
+    const res = await dispatch("fetch", request);
+    assert.equal(await res?.text(), new URL(file.split("?")[0], location).href, file);
+  }
+  for (const path of ["ausente.js", "https://api.example.test/rpc/get_leaderboard"]) {
+    assert.equal(await dispatch("fetch", new Request(new URL(path, location))), undefined);
+  }
+  cache.addAll = async () => { throw new Error("falha de instalação"); };
+  await assert.rejects(dispatch("install"), /falha de instalação/);
+  ok("SW: boot offline com JS/CSS versionados, caches alheios preservados e falha de precache sinalizada");
+} catch (err) {
+  fail("SW offline: " + err.message);
 }
 
 // T3: todo id usado em GameUi.collectElements existe no index.html
@@ -179,6 +227,58 @@ if (sandbox) {
   }
 }
 
+// Saves históricos de 95b360f (v1) e 35b3f8f (v2), sempre em armazenamento isolado.
+try {
+  const [v1, v2, v3] = [1, 2, 3].map((v) => "space-survivor-save-v" + v);
+  const legacy = JSON.stringify({ name: "Ana", story: { nextStage: 4 }, survivalBoard: [{ score: 921 }] });
+  const recent = JSON.stringify({ ...storySaveFixture(), shipId: "dardo" });
+  function loadFixture(storage, blocked) {
+    const ctx = makeContext();
+    const ls = ctx.localStorage;
+    for (const [key, raw] of Object.entries(storage)) ls.setItem(key, raw);
+    if (blocked) ls[blocked] = () => { throw new Error("Armazenamento bloqueado"); };
+    const save = vm.runInContext(readText("js/save.js") + "\nSave", ctx);
+    const data = save.load();
+    assert.match(data.pilotId, /^[a-f0-9-]{36}$/);
+    assert.equal(data.pilotId, save.getPilotId());
+    return { save, data, ls };
+  }
+  const first = loadFixture({});
+  assert.equal(JSON.parse(first.ls.getItem(v3)).pilotId, first.data.pilotId);
+  const old = loadFixture({ [v1]: legacy, [v2]: "{" });
+  assert.equal(old.ls.getItem(v1), legacy);
+  const migrated = JSON.parse(old.ls.getItem(v3));
+  assert.equal(migrated.name, "Ana");
+  assert.equal(migrated.story.nextStage, 4);
+  assert.equal(migrated.survivalBoard[0].score, 921);
+  const newer = loadFixture({ [v1]: legacy, [v2]: recent });
+  assert.equal(newer.ls.getItem(v2), recent);
+  const reloaded = loadFixture({ [v3]: newer.ls.getItem(v3) }).data;
+  assert.equal(reloaded.shipId, "dardo");
+  assert.equal(reloaded.session.stageId, 3);
+  assert.equal(reloaded.pilotId, storySaveFixture().pilotId);
+  assert.equal(reloaded.options.showCoop, true);
+  assert.equal(reloaded.storyBoard[0].score, 12345);
+  const current = loadFixture({ [v2]: recent, [v3]: first.ls.getItem(v3) });
+  assert.equal(current.ls.getItem(v3), first.ls.getItem(v3));
+  assert.equal(current.data.pilotId, first.data.pilotId);
+  for (const blocked of ["getItem", "setItem", null]) {
+    const fallback = loadFixture({ [v3]: "{", [v2]: recent }, blocked);
+    fallback.save.setName("Bia");
+    assert.equal(fallback.save.isPersistent(), false);
+    assert.equal(fallback.save.load().name, "Bia");
+    if (blocked !== "getItem") assert.equal(fallback.ls.getItem(v3), "{");
+  }
+  const full = loadFixture({ [v2]: recent }, "setItem");
+  assert.equal(full.save.isPersistent(), false);
+  assert.equal(full.save.load().session.stageId, 3);
+  assert.equal(full.ls.getItem(v2), recent);
+  assert.equal(full.ls.getItem(v3), null);
+  ok("Save: migra v1 e v2 preservando originais, prioriza v3, mantém UUID e funciona em memória se necessário");
+} catch (err) {
+  fail("Migração e persistência: " + err.message);
+}
+
 // T5: pools ignoram release duplo e obtain entrega objetos distintos
 if (sandbox) {
   try {
@@ -234,10 +334,10 @@ if (sandbox) {
     const badMode = d.made.filter((m) => !m.survivalMode || m.profileId !== m.id).map((m) => m.id);
     if (badMode.length) fail("SurvivalMega.createInstance sem survivalMode/perfil certo: " + badMode.join(", "));
     else ok("SurvivalMega.createInstance (titan, prisma, orbita) com survivalMode === true");
-    // muralha e olho ainda não implementados: caem em titan
-    const expected = ["titan", "prisma", "orbita", "titan", "titan", "titan"];
+    // O rodízio deve pular projetos futuros sem repetir o Titan três vezes.
+    const expected = ["titan", "prisma", "orbita", "titan", "prisma", "orbita"];
     if (d.rot.join(",") !== expected.join(",")) fail("pickType fora da rotação esperada: " + d.rot.join(","));
-    else ok("SurvivalMega.pickType gira titan → prisma → orbita (não implementados caem em titan)");
+    else ok("SurvivalMega.pickType repete duas voltas completas de Titan, Prisma e Órbita");
   } catch (err) {
     fail("T6 SurvivalMega: " + (err.message || String(err)));
   }
@@ -481,7 +581,10 @@ try {
         const linkHost = () => false;
         const drainBullets = () => {};
         const drainEnemies = () => {};
-        const els = {};
+        const els = { flash: { style: { opacity: "1" } } };
+        let flashTimer = 42, canceled;
+        const clearTimeout = id => { canceled = id; };
+        ${gameFnSource("clearFlash")}
         let player, bullets = [], heartShots, emillyWasOn, rocks, enemies = [], bosses, particles, powers, combo, comboTime,
           comboSinceHit, hitStopLeft, stageScore, wave, elapsed, spawnRock, spawnEnemy, spawnHeal, shake, bossPhase, stageDone,
           surgeTimer, diffTier, survJitter, survJitterSec, megaBoss, bossDrones, bossDroneTimer, bossState, bossIntroTimer,
@@ -492,6 +595,7 @@ try {
         SurvivalMega.onVictory();
         const before = SurvivalMega.defeatedCount();
         resetArena();
+        if (canceled !== 42 || els.flash.style.opacity !== "0") throw Error("aviso da partida anterior sobreviveu ao reset");
         return JSON.stringify({ before, after: SurvivalMega.defeatedCount(), next: SurvivalMega.pickType(SurvivalMega.defeatedCount()) });
       })()`,
       actx
@@ -749,6 +853,10 @@ try {
       const comboTimerMax = () => 3;
       const rumble = () => {};
       const setTimeout = () => { log.timers++; };
+      const clearTimeout = () => {};
+      let flashTimer;
+      ${gameFnSource("clearFlash")}
+      ${gameFnSource("showFlash")}
       const addScore = () => { log.addScore++; };
       const burst = (x, y, color) => { log.bursts.push({ x, y, color }); };
       AudioFx = new Proxy({}, { get: (_, k) => () => { log.audio.push(String(k)); } });
@@ -851,6 +959,8 @@ function bootGame({ skipScripts = [], dropIds = [], storage = {}, fetchImpl = nu
   const featureNodes = featureElements(indexHtml);
   const elements = new Map();
   let rafCb = null;
+  let frameTime = 0;
+  const listeners = {};
   const stub = (name) => {
     const store = {};
     const listeners = {};
@@ -965,12 +1075,12 @@ function bootGame({ skipScripts = [], dropIds = [], storage = {}, fetchImpl = nu
     },
     alert: (m) => log.alerts.push(String(m)),
     confirm: () => true,
-    performance: { now: () => 0 },
+    performance: { now: () => frameTime },
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
     innerWidth: 1280,
     innerHeight: 720,
     devicePixelRatio: 1,
-    addEventListener() {},
+    addEventListener: (type, fn) => (listeners[type] ??= []).push(fn),
     removeEventListener() {},
     screen: { orientation: null },
   };
@@ -993,8 +1103,14 @@ function bootGame({ skipScripts = [], dropIds = [], storage = {}, fetchImpl = nu
       if (!el) throw new Error("#" + id + " não existe no DOM");
       el.__fire(ev, evt);
     },
-    frames: (n) => {
-      for (let i = 1; i <= n; i++) if (rafCb) rafCb(i * 16.7);
+    key: (code, down) => {
+      for (const fn of listeners[down ? "keydown" : "keyup"] || []) fn({ code, preventDefault() {} });
+    },
+    frames: (n, fps = 60) => {
+      for (let i = 0; i < n; i++) {
+        frameTime += 1000 / fps;
+        if (rafCb) rafCb(frameTime);
+      }
     },
     k: (expr) => vm.runInContext("(() => { const k = GameBridge.k; return " + expr + "; })()", ctx),
     has: (id) => !!document.getElementById(id),
@@ -1297,6 +1413,8 @@ try {
     },
   });
   survivalFlow(g);
+  const stats = g.ctx.document.getElementById("dev-stats");
+  if (stats.textContent) problems.push("diagnóstico DEV apareceu fora da arena");
   await new Promise((r) => setTimeout(r, 50));
   const direct = g.log.fetches.filter((u) => /\/rest\/v1\/scores/.test(u));
   if (direct.length) problems.push("ainda fala direto com /rest/v1/scores: " + direct[0]);
@@ -1313,7 +1431,9 @@ try {
       if (isMega && g.k("k.getBossState()") === "INACTIVE") throw new Error("mega não anunciado");
       if (!isMega && !g.k("k.getBosses().length")) throw new Error("boss clássico não nasceu");
       g.frames(240);
+      assert.match(stats.textContent, /60 FPS.*16\.7 ms.*máx [\d.]+[\s\S]*Balas \d+.*Part \d+[\s\S]*Colisões\/quadro [\d.]+[\s\S]*Livres/);
       g.k("k.gameOver()");
+      assert.equal(stats.textContent, "");
       g.click("btn-over-menu");
     } catch (err) {
       problems.push("DEV " + spec + ": " + (err.message || String(err)));
@@ -1334,7 +1454,11 @@ if (process.env.SELF_CHECK_CHILD !== "1") {
   let tmp = "";
   try {
     tmp = mkdtempSync(join(tmpdir(), "nave-t13-"));
-    cpSync(root, tmp, { recursive: true, filter: (src) => !/[\\/](\.git|node_modules|mobile)([\\/]|$)/.test(src.slice(root.length)) });
+    cpSync(root, tmp, { recursive: true, filter: (src) => {
+      const rel = src.slice(root.length);
+      return !/[\\/](\.git|\.playwright-mcp|node_modules|mobile|media|_site)([\\/]|$)/.test(rel) &&
+        !/(\.zip|\.local\.js)$/.test(rel);
+    } });
     const target = "js/main.js";
     writeFileSync(join(tmp, target), readText(target) + "\n// mutação do teste T13\n");
     const html = readText("index.html").replace(/(src="js\/main\.js\?v=)(\d+)/, (m0, a, v) => a + (+v + 1));
@@ -1783,6 +1907,11 @@ try {
     if (bad.reason !== "name_invalid" || fake.st.submits.length !== 1) problems.push("nome inválido deveria parar no cliente (name_invalid) sem chamar o servidor");
     const none = await vm.runInContext(`Cloud.submitRun(null, { name: "Ana", score: 1, wave: 1, playSeconds: 20 })`, ctx);
     if (none.reason !== "no_run" || fake.st.submits.length !== 1) problems.push("sem runId não pode enviar");
+    for (const patch of ["score: -1", "score: NaN", "score: 1.5", "score: '80'", "score: Infinity",
+      "wave: 0", "wave: null", "wave: 1.5", "playSeconds: -1", "playSeconds: undefined"]) {
+      const reject = await vm.runInContext(`Cloud.submitRun("${RUN}", { name:"Ana", score:20, wave:1, playSeconds:21, ${patch} })`, ctx);
+      if (reject.ok || reject.reason !== "input_invalid" || fake.st.submits.length !== 1) problems.push("aceitou " + patch);
+    }
   }
   // 401 → renova 1x e repete
   {
@@ -1810,6 +1939,12 @@ try {
     vm.runInContext(`localStorage.setItem("nave-cloud-pending-v1", JSON.stringify([{ runId: "${RUN}", payload: { p_run_id: "${RUN}" }, until: Date.now() - 1000 }]))`, ctx);
     const old = await vm.runInContext("Cloud.flushPending()", ctx);
     if (fake.st.submits.length !== 2 || !old[0] || old[0].reason !== "run_expired") problems.push("pendente fora do prazo não deveria ser reenviado");
+    for (const patch of [{ p_run_id: "outra partida" }, { p_score: -20 }, { extra: true }, { p_name: "<b>" }]) {
+      const broken = [{ ...kept[0], payload: { ...kept[0].payload, ...patch } }];
+      ctx.localStorage.setItem("nave-cloud-pending-v1", JSON.stringify(broken));
+      const rejected = await vm.runInContext("Cloud.flushPending()", ctx);
+      if (fake.st.submits.length !== 2 || rejected[0]?.reason !== "input_invalid") problems.push("reenvio de registro corrompido");
+    }
   }
   // leaderboard por RPC: pilot_tag/verified prontos do servidor
   {
@@ -1826,7 +1961,7 @@ try {
     if (fake.st.signups) problems.push("ler o ranking não deveria criar conta");
   }
   if (problems.length) problems.forEach((m) => fail("E3-SC4 cloud: " + m));
-  else ok("E3-SC4 (Cloud): start_run/submit_score com Bearer do usuário, corpo exato, 10 motivos → final certo, 401 renova 1x, rede → 1 reenvio no boot no prazo, leaderboard por RPC");
+  else ok("E3-SC4 (Cloud): 10 entradas inválidas e 4 pendências corrompidas bloqueadas, corpo exato, 10 motivos de recusa, renovação, reenvio no prazo e ranking por RPC");
 } catch (err) {
   fail("E3-SC4 cloud: " + (err.message || String(err)));
 }
@@ -1922,13 +2057,28 @@ try {
     if (statSync(abs).isFile()) return [rel];
     return readdirSync(abs).flatMap((n) => (n === "_obsoleto" ? [] : walk(rel + "/" + n)));
   };
-  const files = ["index.html", "sw.js", ...walk("js"), ...walk("docs")];
+  const files = ["index.html", "feedback.html", "sw.js", ...walk("js"), ...walk("docs").filter(path => /\.(?:md|js|html|sql|txt)$/i.test(path))];
   const re = /8f3c2a1e9b4d7c6f|NaveSpace-score|integrity_token|ScoreIntegrity/;
   const hits = files.filter((f) => re.test(readText(f)));
   if (hits.length) hits.forEach((f) => fail("E3-SC1: SALT/token de integridade em " + f));
   else ok("E3-SC1: nenhum SALT/integrity_token/ScoreIntegrity em js/, index.html, sw.js e docs/ (fora _obsoleto) — " + files.length + " arquivos");
 } catch (err) {
   fail("E3-SC1: " + (err.message || String(err)));
+}
+
+// Nunca inclui valores encontrados na saída de diagnóstico.
+try {
+  for (const file of ["sw.js", ...swFiles(swSrc).filter((path) => /\.(?:js|html|json|css)$/.test(path))]) {
+    const src = readText(file);
+    if (/sb_secret_[\w-]+|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/i.test(src)) fail("Credencial privada em " + file);
+    for (const match of src.matchAll(/eyJ[\w-]+\.([\w-]+)\.[\w-]+/g)) {
+      const payload = JSON.parse(Buffer.from(match[1], "base64url").toString());
+      if (payload.role !== "anon") fail("JWT não público em " + file);
+    }
+  }
+  ok("Verificação de credenciais privadas e de papéis dos JWTs no precache concluída");
+} catch {
+  fail("Erro ao verificar JWTs do precache");
 }
 
 // E3-SC7: integrity.js fora do index/sw/base; auth.js dentro dos três (T13 cobra o ?v= dele)
@@ -2490,7 +2640,7 @@ try {
   const problems = [];
   const strikeSrc = gameFnSource("strike");
   const resolveSrc = gameFnSource("resolveSpentDrones");
-  const touch = (state) => {
+  const touch = (state, inactive = false, unarmed = false) => {
     const ctx = freshGameContext();
     Object.assign(ctx, { combo: 0, comboTime: 0, shake: 0, remote: null, blastRings: [] });
     vm.runInContext(readText("js/game/game-collide.js"), ctx, { filename: "js/game/game-collide.js" });
@@ -2505,6 +2655,8 @@ try {
           ${resolveSrc}
           player = new Player(640, 360, "lanca");
           const mega = { x: 640, y: 360, r: 80 };
+          if (${inactive}) mega.alive = false;
+          if (${unarmed}) mega.hazardsArmed = () => false;
           GameBridge = { k: new Proxy({
             getBullets: () => [], getRocks: () => [], getEnemies: () => [], getBosses: () => [], getPowers: () => [],
             getPlayer: () => player, getRemote: () => null, getMegaBoss: () => mega, getBossState: () => "${state}",
@@ -2525,6 +2677,7 @@ try {
   if (intro.lost !== 0) problems.push("INTRO não deveria dar dano de corpo (perdeu " + intro.lost + ")");
   if (!(fight.lost > 0)) problems.push("FIGHT deveria dar dano de corpo (perdeu " + fight.lost + ")");
   if (outro.lost !== 0) problems.push("OUTRO não deveria dar dano de corpo (perdeu " + outro.lost + ")");
+  if (touch("FIGHT", true).lost || touch("FIGHT", false, true).lost) problems.push("corpo inativo ou desarmado causou dano");
   if (problems.length) problems.forEach((m) => fail("E4-B3 corpo do mega: " + m));
   else ok("E4-B3: corpo do mega só dá dano no FIGHT (INTRO e OUTRO sem dano)");
 } catch (err) {
@@ -3107,6 +3260,516 @@ try {
   fail("E4-O4 escala de dano: " + (err.message || String(err)));
 }
 
+// Isola a nave, mantendo o loop, os controles e a colisão do jogo.
+function soloFlight(ship) {
+  const g = bootGame();
+  g.click("btn-enter");
+  g.click("btn-survival");
+  g.fire("ship-grid", "click", { target: { closest: () => ({ dataset: { ship } }) } });
+  g.click("btn-ship-go");
+  assert.equal(g.k("k.getPlayer().shipId"), ship);
+  g.k("(k.setSpawningEnabled(false), k.getRocks().length = k.getEnemies().length = 0)");
+  return g;
+}
+
+try {
+  const g = soloFlight("lanca");
+  const k = g.k("k");
+  const { Bullet, Asteroid, GameCollide } = g.k("({ Bullet, Asteroid, GameCollide })");
+  const rock = new Asteroid(150, 120, 3, 0, 0);
+  k.getRocks().push(rock);
+  const shot = new Bullet(240, 120, 0, 960, true, "#fff", 16);
+  shot.px = 80;
+  shot.pierce = 2;
+  k.getBullets().push(shot);
+  assert.equal(GameCollide.run(), 1);
+  assert.equal(rock.hp, 2);
+  shot.px = shot.x = rock.x;
+  assert.equal(GameCollide.run(), 0);
+  assert.equal(rock.hp, 2);
+  assert.equal(shot.pierce, 1);
+  ok("Colisão: o tiro atravessa o asteroide entre quadros e não repete o dano");
+} catch (err) {
+  fail("Tiro perfurante: " + err.message);
+}
+
+try {
+  const g = soloFlight("lanca");
+  const k = g.k("k");
+  const spawn = g.k("GameSpawn");
+  k.setWave(4);
+  k.spawnBoss("mini_rock");
+  k.getPlayer().hp -= 10;
+  k.setSpawnHeal(0.025);
+  spawn.wave(1 / 60);
+  spawn.wave(1 / 60);
+  assert.ok(k.getPowers().some((p) => p.type === "heal"), "o relógio da cura parou durante o chefe");
+  assert.equal(k.getWaveTime(), 0);
+  k.getBosses().length = 0;
+  k.restoreAddsAfterClassicBoss();
+  k.getElapsed = () => 360;
+  spawn.wave(1 / 60);
+  assert.equal(k.getWave(), 4);
+  assert.ok(k.getWaveTime() > 0);
+  for (let i = 0; i < 30 * 60 && k.getWave() === 4; i++) spawn.wave(1 / 60);
+  assert.equal(k.getWave(), 5);
+  ok("Ondas: cura continua durante chefe clássico e o tempo da luta não pula ondas");
+} catch (err) {
+  fail("Ritmo das ondas: " + err.message);
+}
+
+try {
+  const counts = [];
+  for (const ship of ["lanca", "dardo", "bastiao"]) {
+    for (const fps of [60, 120]) {
+      const g = soloFlight(ship);
+      const player = g.k("k.getPlayer()");
+      const pool = g.k("BulletPool");
+      const obtain = pool.obtain;
+      let projectiles = 0;
+      pool.obtain = (...args) => {
+        const shot = obtain(...args);
+        if (shot.fromPlayer) projectiles++;
+        return shot;
+      };
+      g.key("Space", true);
+      g.frames(1, fps);
+      assert.equal(g.k("k.getBullets().length"), player.shots, ship + " não atirou no primeiro quadro");
+      g.frames(6 * fps - 1, fps);
+      const shots = projectiles / player.shots;
+      const target = 6000 / player.fireRateMs;
+      assert.ok(Math.abs(shots - target) <= 1, ship + " a " + fps + " FPS: " + shots + " disparos em 6 s, esperado " + target.toFixed(1));
+      counts.push(ship + " " + fps + " Hz = " + shots);
+      g.key("Space", false);
+      const before = projectiles;
+      g.frames(fps, fps);
+      assert.equal(projectiles, before);
+    }
+  }
+  ok("Tiro: resposta imediata e parada ao soltar. Disparos em 6 s: " + counts.join(", "));
+} catch (err) {
+  fail("Cadência: " + err.message);
+}
+
+try {
+  const g = soloFlight("dardo");
+  g.key("Space", true);
+  g.key("Space", false);
+  g.frames(10);
+  assert.equal(g.k("k.getBullets().length"), 1, "toque em Espaço entre dois quadros");
+  g.key("Escape", true);
+  g.key("Escape", false);
+  g.frames(1);
+  assert.equal(g.k("k.getState()"), "pause");
+  const elapsed = g.k("k.getElapsed()");
+  g.frames(90);
+  assert.equal(g.k("k.getElapsed()"), elapsed);
+  g.click("btn-resume");
+  const player = g.k("k.getPlayer()");
+  player.hp = 1;
+  player.iframes = 0;
+  g.k("k.getPowers().push(new PowerUp(k.getPlayer().x, k.getPlayer().y, 'heal'))");
+  g.k("k.getBullets().push(new Bullet(k.getPlayer().x, k.getPlayer().y, 0, 0, false, '#f00', 10))");
+  g.frames(1);
+  assert.equal(g.k("k.getState()"), "dead");
+  assert.match(g.ctx.document.getElementById("over-text").textContent, /Causa: Disparo inimigo/i);
+  g.click("btn-retry");
+  assert.equal(g.k("k.getState()"), "play");
+  const next = g.k("k.getPlayer()");
+  assert.equal(next.shipId, "dardo");
+  assert.equal(next.hp, next.maxHp);
+  assert.ok(!next.lastDamageSource);
+  assert.equal(g.k("k.getScore() + k.getElapsed() + k.getBullets().length"), 0);
+  ok("Pausa congela tempo, colisão letal explica a morte e retry reinicia com a mesma nave");
+} catch (err) {
+  fail("Pausa e retry: " + err.message);
+}
+
+try {
+  const ctx = freshGameContext();
+  const { Player, megaBeamDamage } = vm.runInContext("({Player, megaBeamDamage})", ctx);
+  const ship = new Player(400, 200, "lanca");
+  ship.shield = 2;
+  megaBeamDamage(ship, 1, "Laser");
+  assert.equal(ship.hp, ship.maxHp);
+  assert.ok(ship.hurt(10).shield);
+  assert.ok(ship.iframes > 0);
+  ship.shield = 0;
+  megaBeamDamage(ship, 1, "Laser");
+  assert.equal(ship.hp, ship.maxHp);
+  assert.equal(ship.hurt(10).hull, false);
+  const wait = () => ship.update(ship.iframes + 0.01, { move: { x: 0, y: 0 } }, 1280, 720);
+  wait();
+  assert.ok(ship.hurt(10).hull);
+  assert.equal(ship.hurt(10).hull, false);
+  megaBeamDamage(ship, 1, "Laser");
+  assert.equal(ship.hp, ship.maxHp - 10);
+  wait();
+  megaBeamDamage(ship, 1, "Laser");
+  assert.equal(ship.hp, ship.maxHp - 11);
+  assert.equal(ship.lastDamageSource, "Laser");
+  ok("Escudo e i-frames protegem contra laser e colisão, dano volta após o prazo");
+} catch (err) {
+  fail("I-frames: " + err.message);
+}
+
+try {
+  const mega = vm.runInContext("SurvivalMega", freshGameContext());
+  const W = 1280, H = 720, dt = 1 / 60;
+  const player = { x: 640, y: 500, hp: 100, maxHp: 100, vx: 0, vy: 0, r: 14 };
+  const titan = mega.createInstance("titan", 640, 200, 0, W, H, 12);
+  titan.onFightStart();
+  titan.currentPattern = "BEAM_CHARGE";
+  titan.patternTimer = 0.3;
+  titan.beamAngle = Math.PI / 2;
+  for (let i = 0; i < 22; i++) {
+    player.x += 6;
+    titan.updateFight(dt, W, H, player, [], null);
+    titan.applyHazards(dt, W, H, player, null);
+    assert.equal(titan.beamAngle, Math.PI / 2);
+  }
+  assert.equal(titan.currentPattern, "BEAM_FIRE");
+  assert.equal(player.hp, 100, "o jogador saiu do raio a tempo");
+  player.x = titan.x;
+  titan.applyHazards(dt, W, H, player, null);
+  assert.ok(player.hp < 100, "o raio precisa atingir a direção anunciada");
+  ok("Titan: mira travada no fim da carga e durante o laser");
+
+  for (const firing of [false, true]) {
+    const prisma = mega.createInstance("prisma", 640, 200, 1, W, H, 24);
+    prisma.patternTimer = 0;
+    const step = () => prisma.updateFight(dt, W, H, player, []);
+    step();
+    assert.equal(prisma.currentPattern, "SWEEP_CHARGE");
+    const origin = { ...prisma.sweepOrigin };
+    if (firing) {
+      for (let i = 0; i < 90 && prisma.currentPattern === "SWEEP_CHARGE"; i++) step();
+      assert.equal(prisma.currentPattern, "SWEEP_FIRE");
+      assert.deepEqual({ ...prisma.sweepOrigin }, origin);
+    }
+    prisma.weakSpots[prisma.sweepCanon].alive = false;
+    step();
+    assert.equal(prisma.currentPattern, "IDLE");
+  }
+  ok("Prisma: canhão destruído interrompe a carga e a varredura ativa");
+
+  const orb = mega.createInstance("orbita", 640, 200, 2, W, H, 36);
+  const bullets = [];
+  orb.salvoTimer = 0;
+  player.x = 900;
+  orb.updateFight(dt, W, H, player, bullets);
+  player.x = 380;
+  for (let i = 0; i < 45; i++) orb.updateFight(dt, W, H, player, bullets);
+  const aimed = bullets.filter((b) => b.color === "#ffb347");
+  assert.equal(aimed.length, 3);
+  assert.ok(aimed.every((b) => b.vx > 0), "o trio guiado mudou de mira após o aviso");
+  const exterior = orb.x + orb.ringRadius + 5;
+  player.x = exterior;
+  player.y = orb.y;
+  orb.fightT = 2;
+  orb.applyHazards(dt, W, H, player, null);
+  assert.ok(player.x > exterior, "a parede não deve puxar a nave para a radiação");
+  assert.equal(orb._pace, 0.78);
+  assert.equal(orb.coreHp, 775);
+  for (const hp of [140, 154, 168]) {
+    assert.ok(orb.weakSpots.every((s) => s.alive && s.hp === hp && s.maxHp === hp), "HP dos nós na fase " + mega.getPhase());
+    for (const spot of orb.weakSpots) { spot.alive = false; spot.hp = 0; }
+    mega.onAllVitalsDown(orb);
+    mega.tickPhase(mega.VULN_SEC + dt, orb);
+  }
+  assert.ok(mega.coreOpen(orb));
+  ok("Órbita: mira travada no aviso, parede repele, escala limitada a 1,55× e nós com 140/154/168 HP");
+} catch (err) {
+  fail("Megabosses: " + err.message);
+}
+
+try {
+  for (const id of ["titan", "prisma", "orbita"]) {
+    const g = bootGame({ storage: { "space-survivor-dev-unlock-v1": "1" } });
+    g.click("btn-enter");
+    g.click("btn-dev");
+    g.fire("view-dev", "click", { target: { closest: () => ({ dataset: { devFight: "mega:" + id } }) } });
+    g.click("btn-ship-go");
+    const k = g.k("k");
+    g.frames(340);
+    assert.equal(k.getBossState(), "FIGHT");
+    const boss = k.getMegaBoss();
+    const ship = k.getPlayer();
+    ship.iframes = 30;
+    const bullet = g.k("spawnPooledBullet");
+    // Tiros de teste sobre cada ponto fraco, usando colisão e transições do jogo.
+    for (const s of boss.weakSpots) {
+      const p = boss.getWeakSpotWorldPos(s);
+      bullet(k.getBullets(), p.x, p.y, 0, 0, true, "#fff", 2000);
+      g.frames(2);
+      assert.equal(s.alive, false, id + " manteve um alvo destruído");
+    }
+    assert.equal(boss.shieldActive, false, id + " manteve o escudo");
+    // Não invalidar índices de balas anteriores ao tiro que matou o chefe.
+    const enemyShot = bullet(k.getBullets(), ship.x, ship.y, 0, 0, false, "#ff0", 1000);
+    bullet(k.getBullets(), boss.x, boss.y, 0, 0, true, "#fff", 2000);
+    ship.iframes = 0;
+    g.frames(1);
+    assert.equal(k.getBossState(), "OUTRO", id);
+    assert.equal(k.getBullets().includes(enemyShot), false);
+    assert.equal(ship.hp, ship.maxHp);
+    g.frames(132);
+    assert.equal(k.getBossState(), "INACTIVE");
+    assert.equal(k.getMegaBoss(), null);
+    assert.equal(g.k("SurvivalMega.defeatedCount()"), 1);
+    assert.equal(k.getSpawningEnabled(), false);
+  }
+  ok("DEV: vitória nos três megas, último disparo com bala hostil em voo e limpeza da arena");
+} catch (err) {
+  fail("Destruição do mega: " + err.stack);
+}
+
+try {
+  const g = soloFlight("lanca");
+  const k = g.k("k");
+  const ship = k.getPlayer();
+  const build = ship.build;
+  k.setSpawningEnabled(true);
+  k.setWaveTime(21.999);
+  g.frames(1);
+  assert.equal(k.getState(), "upgrade");
+  const elapsed = k.getElapsed();
+  g.frames(90);
+  assert.equal(k.getElapsed(), elapsed);
+  assert.equal(build.choices.length, 3);
+  for (let i = 0; i < 2; i++) {
+    const previous = build.choices;
+    g.click("btn-reroll");
+    assert.equal(new Set(build.choices).size, 3);
+    assert.ok(build.choices.every(u => !previous.includes(u)));
+  }
+  const last = build.choices;
+  g.click("btn-reroll");
+  assert.equal(build.rerolls, 0);
+  assert.equal(last, build.choices);
+  g.click("btn-skip-upgrade");
+  assert.equal(k.getState(), "play");
+  assert.equal(g.k("RunUpgrades.summary(k.getPlayer().build)"), "");
+  k.setWave(4);
+  k.setWaveTime(21.999);
+  g.frames(1);
+  const selected = build.choices[0].id;
+  g.key("Digit1", true);
+  g.key("Digit1", false);
+  assert.equal(build.levels[selected], 1);
+  assert.equal(k.getState(), "play");
+  k.gameOver();
+  g.click("btn-retry");
+  assert.equal(k.getPlayer().build.rerolls, 2);
+  assert.ok(Object.values(k.getPlayer().build.levels).every(n => n === 0));
+  ok("Melhorias: pausa real, três opções inéditas na troca, limite, recusa, seleção e retry limpo");
+} catch (err) {
+  fail("Melhorias: " + err.stack);
+}
+
+try {
+  const g = soloFlight("lanca");
+  const k = g.k("k");
+  const ship = k.getPlayer();
+  const b = ship.build;
+  const upgrades = g.k("RunUpgrades");
+  ship.hp = 45;
+  // Com sorteio determinístico, comprar os dois níveis de cada categoria disponível.
+  g.k("(Math.random = () => 0)");
+  while (upgrades.offer(b)) {
+    assert.ok(upgrades.choose(ship, 0));
+    assert.ok(!upgrades.choose(ship, 0));
+  }
+  assert.equal(ship.maxHp, 70);
+  assert.equal(ship.bulletDmg, 15);
+  assert.equal(ship.maxSpeed, 340 * 1.24);
+  assert.equal(ship.shield, 5);
+  assert.equal(ship.hp, 45);
+  const shots = k.getBullets();
+  const bullet = g.k("spawnPooledBullet");
+  const near = bullet(shots, ship.x + 120, ship.y, 0, 0, false, "#ff0", 1);
+  const far = bullet(shots, ship.x + 420, ship.y, 0, 0, false, "#ff0", 1);
+  g.key("KeyQ", true);
+  g.key("KeyQ", false);
+  g.frames(1);
+  assert.ok(!shots.includes(near) && shots.includes(far));
+  assert.equal(b.pulseLeft, 5);
+  b.shots = 3;
+  const burst = [];
+  upgrades.onShot(ship, burst, 1);
+  assert.equal(burst.length, 6);
+  ok("Melhorias: limite por categoria, blindagem, dano, escudo, propulsão, leque, drones e alcance do pulso");
+} catch (err) {
+  fail("Efeitos das melhorias: " + err.stack);
+}
+
+try {
+  const g = soloFlight("lanca");
+  const k = g.k("k");
+  const ship = k.getPlayer();
+  const b = ship.build;
+  const upgrades = g.k("RunUpgrades");
+  g.k("(Math.random = () => 0.9999)");
+  ship.hp = 60;
+  assert.ok(upgrades.offer(b));
+  assert.equal(b.choices[1].id, "repair");
+  assert.ok(upgrades.choose(ship, 1));
+  assert.equal(ship.hp, 70);
+  assert.ok(upgrades.onWave(ship, 2));
+  assert.equal(ship.hp, 80);
+  assert.equal(b.choices[0].id, "titan");
+  assert.ok(upgrades.choose(ship, 0));
+  g.key("KeyQ", true);
+  g.frames(1);
+  g.key("KeyQ", false);
+  assert.equal(k.getBullets().length, 10);
+  assert.ok(k.getBullets().every(s => s.fromPlayer && s.dmg === 16));
+  for (let i = 0; i < 3; i++) k.addScore(10, 100, 100, { enemy: true });
+  b.shots = 3;
+  b.levels.crit = 1;
+  g.key("Space", true);
+  g.frames(1);
+  assert.equal(b.shots, 4);
+  assert.equal(k.getBullets().at(-1).dmg, ship.bulletDmg * 1.5);
+  ok("Autorreparo imediato e por onda, dez tiros do Anel do Titan e crítico no quarto disparo com combo");
+} catch (err) {
+  fail("Suporte, anel e crítico: " + err.stack);
+}
+
+try {
+  const g = soloFlight("lanca");
+  const input = g.k("Input");
+  input.configure({ fireMode: "toggle", pulseKey: "KeyE" });
+  g.key("Space", true);
+  g.key("Space", false);
+  g.frames(30);
+  assert.equal(g.k("k.getPlayer().build.shots"), 3);
+  g.key("Space", true);
+  g.key("Space", false);
+  g.key("KeyQ", true);
+  g.frames(30);
+  assert.equal(g.k("k.getPlayer().build.shots"), 3);
+  assert.equal(g.k("k.getPlayer().build.pulseLeft"), 0);
+  g.key("KeyE", true);
+  g.frames(1);
+  assert.ok(g.k("k.getPlayer().build.pulseLeft") > 0);
+  ok("Acessibilidade: tiro alternado liga e desliga, tecla remapeada ativa o pulso");
+} catch (err) {
+  fail("Acessibilidade: " + err.stack);
+}
+
+try {
+  const ctx = freshGameContext();
+  const { Enemy, EnemyPool } = vm.runInContext("({Enemy,EnemyPool})", ctx);
+  const target = { x: 700, y: 300 };
+  const shots = [];
+  const siege = new Enemy(280, 300, "sniper");
+  siege.cool = 0;
+  siege.update(0.01, 1000, 800, target, shots);
+  assert.equal(shots.length, 0);
+  target.y = 500;
+  for (let i = 0; i < 79; i++) siege.update(0.01, 1000, 800, target, shots);
+  assert.equal(shots.length, 0);
+  siege.update(0.02, 1000, 800, target, shots);
+  assert.equal(shots.length, 1);
+  assert.equal(shots[0].vy, 0);
+  const summoner = EnemyPool.obtain(300, 300, "summoner", 1);
+  const squad = [summoner];
+  summoner.cool = 0.4;
+  summoner.update(0.39, 1000, 800, target, shots, null, squad);
+  assert.equal(squad.length, 1);
+  summoner.update(0.02, 1000, 800, target, shots, null, squad);
+  assert.deepEqual(squad.map(s => s.type), ["summoner", "swarm", "swarm"]);
+  for (let i = 0; i < 10; i++) {
+    summoner.cool = 0;
+    summoner.update(0.02, 1000, 800, target, shots, null, squad);
+  }
+  assert.equal(squad.length, 10);
+  ok("Cerco trava a mira por 800 ms e o invocador respeita o aviso e o limite de naves");
+} catch (err) {
+  fail("Inimigos: " + err.stack);
+}
+
+try {
+  const g = soloFlight("bastiao");
+  const k = g.k("k");
+  const save = g.k("Save");
+  assert.equal(save.equipPaint("violeta"), false);
+  assert.equal(save.equipPaint("inexistente"), false);
+  k.setWave(4);
+  k.gameOver();
+  k.gameOver();
+  assert.equal(save.load().career.credits, 4);
+  assert.ok(save.equipPaint("aurora"));
+  assert.ok(save.equipPaint("original"));
+  assert.ok(save.equipPaint("aurora"));
+  assert.equal(save.load().career.credits, 1);
+  g.click("btn-retry");
+  assert.equal(k.getPlayer().pilotColor, "#72ffbf");
+  assert.equal(k.getPlayer().maxHp, 300);
+  k.setWave(4);
+  k.gameOver();
+  assert.equal(save.load().career.credits, 3);
+  const events = k.getEvents();
+  assert.equal(events.filter(e => e.event === "run_ended").length, 2);
+  assert.ok(!/pilotId|name|token|run_id|uid/i.test(JSON.stringify(events)));
+  assert.ok(!JSON.stringify(save.load()).includes("run_ended"));
+  ok("Progresso local: bônus único, compra sem duplicação, pintura sem vantagem e eventos sem identificação");
+} catch (err) {
+  fail("Progresso local: " + err.stack);
+}
+
+if (process.env.ASTRA_LONG === "1" && process.env.SELF_CHECK_CHILD !== "1") {
+  // Estabilidade e transições. Proteção e tiros dirigidos de teste não medem dificuldade.
+  const g = bootGame();
+  const k = g.k("k");
+  let seed = 9127;
+  g.ctx.MathRandom = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+  g.k("(Math.random = MathRandom)");
+  g.click("btn-enter");
+  g.click("btn-survival");
+  g.click("btn-ship-go");
+  const ship = k.getPlayer();
+  ship.iframes = 1400;
+  const shoot = g.k("spawnPooledBullet");
+  g.key("Space", true);
+  const megas = new Set();
+  let previous = 0;
+  for (let i = 0; i < 30000 && k.getElapsed() < 890; i++) {
+    if (k.getState() === "upgrade") {
+      g.key("Digit1", true);
+      g.key("Digit1", false);
+      g.key("Space", true);
+    }
+    assert.equal(k.getState(), "play");
+    if (i % 12 === 0) {
+      let target = k.getBosses()[0];
+      if (k.getBossState() === "FIGHT") {
+        const boss = k.getMegaBoss();
+        megas.add(boss.profileId);
+        const spot = boss.weakSpots.find(s => s.alive);
+        target = spot ? boss.getWeakSpotWorldPos(spot) : boss;
+      }
+      if (target) shoot(k.getBullets(), target.x, target.y, 0, 0, true, "#fff", 2000);
+    }
+    g.frames(1, 30);
+    assert.ok(k.getWave() === previous || k.getWave() === previous + 1);
+    previous = k.getWave();
+  }
+  assert.ok(k.getElapsed() >= 890);
+  assert.deepEqual([...megas], ["titan", "prisma", "orbita"]);
+  assert.ok(g.k("SurvivalMega.defeatedCount()") >= 3);
+  ship.iframes = ship.shield = 0;
+  shoot(k.getBullets(), ship.x, ship.y, 0, 0, false, "#f00", 10000);
+  g.frames(5);
+  assert.equal(k.getState(), "dead");
+  const score = k.getScore();
+  g.click("btn-retry");
+  assert.equal(k.getWave(), 1);
+  assert.equal(k.getElapsed(), 0);
+  ok(`Simulação assistida de 890 s a 30 Hz até onda ${previous}, ${score} pontos, três megas, morte e retry`);
+}
+
 // T13 (P4): todo script alterado desde a última versão publicada precisa de ?v= novo (e CACHE novo)
 try {
   const base = JSON.parse(readText("tests/asset-versions.json"));
@@ -3123,7 +3786,17 @@ try {
       problems.push(t.file + " não está em tests/asset-versions.json");
       continue;
     }
-    if (sha(readText(t.file)) === b.sha256) continue;
+    let source = readText(t.file);
+    if (t.file === "js/dev/dev-lab-defaults.js") {
+      // DEV-LAB.md permite este único ajuste local. O CI exige o padrão público.
+      if (!process.env.CI && !process.env.GITHUB_ACTIONS) {
+        source = source.replace(/^window\.__DEV_LAB__ = \{ enabled: true \};$/m, "window.__DEV_LAB__ = { enabled: false };");
+      }
+      if (vm.runInNewContext(source + "\nwindow.__DEV_LAB__.enabled", { window: {} }) !== false) {
+        problems.push("o padrão público da Área DEV precisa ser enabled: false");
+      }
+    }
+    if (sha(source) === b.sha256) continue;
     changed.push(t.file);
     if (!(t.v > b.v)) problems.push(t.file + " mudou desde " + base.base + " mas o ?v= continua " + t.v + " (base " + b.v + ")");
   }

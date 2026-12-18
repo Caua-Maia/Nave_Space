@@ -30,13 +30,14 @@
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icons/icon-192.png" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="css/style.css?v=50" />
+    <link rel="stylesheet" href="css/style.css?v=55" />
   </head>
   <body>
     <div id="app">
       <canvas id="game"></canvas>
 
       <div id="hud" class="hidden">
+        <output id="dev-stats" class="hidden" aria-live="off"></output>
         <div class="hud-left">
           <div class="vital" data-hud="vital" data-layout="vital" data-label="Vida">
             <span class="label">VIDA</span>
@@ -75,6 +76,7 @@
             <span class="label">TEMPO</span>
             <span id="time">0:00</span>
           </div>
+          <button type="button" id="pulse" class="hidden" aria-label="Pulso para dissipar tiros próximos"></button>
         </div>
         <div id="boss-hud" class="hidden" data-layout="boss" data-label="Boss">
           <div id="boss-name">BOSS</div>
@@ -160,7 +162,7 @@
         </div>
 
         <div class="panel hidden" data-view="dev" id="view-dev">
-          <p class="kicker">SÓ NESTA BRANCH</p>
+          <p class="kicker">LABORATÓRIO DE COMBATE</p>
           <h1>ÁREA DEV</h1>
           <p class="subtitle">Arena vazia, sem ranking e sem ondas. Escolha o alvo; no hangar você troca a nave.</p>
           <p class="dev-lab-label">Mega bosses (sobrevivência)</p>
@@ -192,6 +194,8 @@
                 <li>Esquerdo — mover</li>
                 <li>Direito — mirar</li>
                 <li>R2 — atirar</li>
+                <li>L2 — dissipar tiros próximos</li>
+                <li>Analógico e X — escolher melhoria</li>
                 <li>Options — pausar</li>
               </ul>
             </div>
@@ -201,6 +205,8 @@
                 <li>WASD — mover</li>
                 <li>Mouse — mirar</li>
                 <li>Clique ou Espaço — atirar</li>
+                <li><span id="help-pulse">Q</span> ou clique direito — dissipar tiros próximos</li>
+                <li>1, 2 ou 3 — escolher melhoria · R — trocar opções</li>
                 <li>Esc — pausar</li>
               </ul>
             </div>
@@ -211,6 +217,7 @@
                 <li>Esquerda anda; direita mira e dispara sozinha fora da zona morta</li>
                 <li>O jeito muda em Configurações</li>
                 <li>O HUD também pode ser arrastado</li>
+                <li>Pulso limpa os tiros inimigos próximos</li>
               </ul>
             </div>
           </div>
@@ -243,6 +250,11 @@
           <h1>ESCOLHA A NAVE</h1>
           <p id="ship-subtitle" class="subtitle">Três formas, três jeitos de jogar. A Lança é a clássica. Dardo e Bastião são as novas.</p>
           <div class="ship-grid" id="ship-grid"></div>
+          <details id="paint-shop">
+            <summary id="paint-title">Pinturas</summary>
+            <p class="hint" id="paint-goal"></p>
+            <div id="paints"></div>
+          </details>
           <div class="btn-row">
             <button id="btn-ship-go" type="button">CONFIRMAR</button>
             <button id="btn-ship-back" type="button" class="ghost">VOLTAR</button>
@@ -281,15 +293,32 @@
           <p class="kicker">OPÇÕES</p>
           <h1>CONFIGURAÇÕES</h1>
           <p class="subtitle mobile-only">Volume, toque e posição do HUD neste aparelho.</p>
-          <p class="subtitle desktop-only">Volume e posição do HUD. Teclado, mouse e controle seguem iguais.</p>
+          <p class="subtitle desktop-only">Som, leitura e controles. As mudanças valem imediatamente.</p>
           <div class="opt-grid">
             <label>
-              Volume <span id="opt-volume-num">70</span>
+              Efeitos <span id="opt-volume-num">70</span>
               <input id="opt-volume" type="range" min="0" max="100" value="70" />
             </label>
+            <label>Volume da música <span id="opt-music-volume-num">50</span>
+              <input id="opt-music-volume" type="range" min="0" max="100" value="50" />
+            </label>
             <label class="opt-check"><input id="opt-music" type="checkbox" /> Música</label>
+            <label class="opt-check"><input id="opt-vibrate" type="checkbox" /> Vibração</label>
+            <label class="opt-check"><input id="opt-reduce" type="checkbox" /> Reduzir movimento</label>
+            <label class="opt-check"><input id="opt-contrast" type="checkbox" /> Alto contraste</label>
+            <label>Tamanho do HUD
+              <select id="opt-hud"><option value="90">90%</option><option value="100">100%</option><option value="115">115%</option></select>
+            </label>
+            <label>Texto dos menus
+              <select id="opt-text"><option value="100">100%</option><option value="115">115%</option><option value="130">130%</option></select>
+            </label>
+            <label class="desktop-only">Tiro principal
+              <select id="opt-fire"><option value="hold">Segurar</option><option value="toggle">Alternar com clique ou tecla</option></select>
+            </label>
+            <label class="desktop-only">Tecla do pulso
+              <select id="opt-pulse"><option value="KeyQ">Q</option><option value="KeyE">E</option><option value="ShiftLeft">Shift esquerdo</option></select>
+            </label>
             <label class="opt-check" data-feature="online"><input id="opt-coop" type="checkbox" /> Mostrar dois pilotos no menu</label>
-            <label class="opt-check opt-touch-only"><input id="opt-vibrate" type="checkbox" /> Vibração no celular</label>
             <label class="opt-touch-only">
               Tamanho dos analógicos
               <select id="opt-stick-size">
@@ -318,9 +347,22 @@
           </div>
         </div>
 
+        <div class="panel hidden" data-view="upgrade" id="view-upgrade" role="dialog" aria-labelledby="upgrade-title">
+          <p class="kicker" id="upgrade-wave"></p>
+          <h1 id="upgrade-title">MELHORE A NAVE</h1>
+          <p class="subtitle">Escolha uma melhoria. O efeito dura até o fim desta partida.</p>
+          <div id="upgrade-cards"></div>
+          <div class="btn-row">
+            <button id="btn-reroll" type="button" class="ghost">TROCAR OPÇÕES</button>
+            <button id="btn-skip-upgrade" type="button" class="ghost">SEGUIR SEM MELHORIA</button>
+          </div>
+          <p id="upgrade-current" class="hint"></p>
+        </div>
+
         <div class="panel hidden" data-view="pause" id="view-pause">
           <p class="kicker">PAUSADO</p>
-          <h1>HOLD</h1>
+          <h1>PAUSA</h1>
+          <p class="hint" id="pause-build"></p>
           <p class="subtitle mobile-only" id="pause-hint"><span data-feature="story">Salvar grava a partida. </span>Botão PAUSA no canto ou volte aqui pelo menu.</p>
           <p class="subtitle desktop-only"><span data-feature="story">Salvar grava a partida inteira. </span>Esc ou P pausam de novo a qualquer momento.</p>
           <div class="btn-row">
@@ -335,6 +377,8 @@
           <p class="kicker">TRANSMISSÃO PERDIDA</p>
           <h1>GAME OVER</h1>
           <p class="subtitle" id="over-text"></p>
+          <p class="hint" id="over-build"></p>
+          <p class="hint" id="over-reward"></p>
           <label class="name-row" id="over-name-row">
             Salvar no ranking como
             <input id="over-name" type="text" maxlength="16" placeholder="Seu nome" autocomplete="off" />
@@ -345,6 +389,7 @@
             <button id="btn-over-menu" type="button" class="ghost">MENU</button>
           </div>
           <p id="save-msg" class="hint"></p>
+          <a class="feedback-link" href="feedback.html" target="_blank" rel="noopener noreferrer">Avaliar a partida ↗</a>
         </div>
 
         <div class="panel hidden" data-view="clear" id="view-clear" data-feature="story">
@@ -374,39 +419,36 @@
       </div>
     </div>
 
-    <script src="js/audio.js?v=39"></script>
-    <script src="js/input.js?v=41"></script>
+    <script src="js/audio.js?v=42"></script>
+    <script src="js/input.js?v=44"></script>
     <script src="js/platform.js?v=39"></script>
-    <script src="js/help-controls.js?v=1"></script>
-    <script src="js/touch.js?v=40"></script>
-    <script src="js/entities.js?v=65"></script>
-    <script src="js/save.js?v=54"></script>
+    <script src="js/help-controls.js?v=2"></script>
+    <script src="js/touch.js?v=42"></script>
+    <script src="js/entities.js?v=67"></script>
+    <script src="js/save.js?v=57"></script>
     <script src="js/dev/dev-lab-defaults.js?v=1"></script>
     <script src="js/dev/dev-access.js?v=2"></script>
     <script src="js/auth.js?v=4"></script>
-    <script src="js/cloud.js?v=59"></script>
-    <script src="js/settings.js?v=40"></script>
-    <script src="js/megaboss/megaboss-titan.js?v=51"></script>
-    <script src="js/megaboss/megaboss-survival.js?v=47"></script>
-    <script src="js/megaboss/megaboss-prisma.js?v=48"></script>
-    <script src="js/megaboss/megaboss-orbita.js?v=52"></script>
+    <script src="js/cloud.js?v=60"></script>
+    <script src="js/settings.js?v=41"></script>
+    <script src="js/megaboss/megaboss-titan.js?v=52"></script>
+    <script src="js/megaboss/megaboss-survival.js?v=49"></script>
+    <script src="js/megaboss/megaboss-prisma.js?v=49"></script>
+    <script src="js/megaboss/megaboss-orbita.js?v=53"></script>
     <script src="js/easter-egg-stars.js?v=8"></script>
     <script src="js/game/game-bridge.js?v=1"></script>
-    <script src="js/game/game-ui.js?v=7"></script>
-    <script src="js/game/game-hud.js?v=3"></script>
-    <script src="js/game/game-collide.js?v=4"></script>
-    <script src="js/game/game-spawn.js?v=1"></script>
-    <script src="js/game.js?v=86"></script>
+    <script src="js/game/game-ui.js?v=10"></script>
+    <script src="js/game/game-hud.js?v=6"></script>
+    <script src="js/game/game-collide.js?v=5"></script>
+    <script src="js/game/game-spawn.js?v=3"></script>
+    <script src="js/game/game-upgrades.js?v=1"></script>
+    <script src="js/game.js?v=93"></script>
     <script src="js/main.js?v=43"></script>
     <script>
-      if ("serviceWorker" in navigator) {
-        let swRefreshing = false;
-        navigator.serviceWorker.addEventListener("controllerchange", () => {
-          if (swRefreshing) return;
-          swRefreshing = true;
-          window.location.reload();
+      if ("serviceWorker" in navigator && location.protocol !== "file:") {
+        navigator.serviceWorker.register("sw.js?v=86", { updateViaCache: "none" }).catch(() => {
+          console.warn("Modo offline indisponível neste navegador.");
         });
-        navigator.serviceWorker.register("sw.js?v=79", { updateViaCache: "none" });
       }
     </script>
   </body>

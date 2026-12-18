@@ -6,21 +6,17 @@
 2. Cada push em **`stage-2`** ou **`stage-3`** dispara o workflow *Deploy GitHub Pages*.
 3. Link do jogo: **https://caua-maia.github.io/Nave_Space/**
 
-Compartilhe esse endereço no Chrome ou Edge (desktop). Ranking e save ficam no navegador de cada pessoa.
+O deploy depende dos contratos de Node e do smoke do pacote no Chrome. Pull requests para essas branches rodam as verificações. A branch de trabalho `reforma/base` não publica a cada push. Confira a revisão publicada antes de compartilhar. O navegador guarda o progresso local. O ranking global usa sessão anônima no Supabase.
+
+Para testar antes do deploy, rode `node scripts/package-web.mjs` na raiz. A pasta `_site` contém a versão web, com DEV desligado por padrão. O workflow exige também que o padrão no repositório esteja desligado. Se o script encontrar arquivos desconhecidos na saída, ele avisa e para. Revise os arquivos antes de gerar o pacote novamente.
 
 ---
 
 ## Desktop — link temporário (PC ligado)
 
-1. Na pasta do jogo: `python -m http.server 8080`
+1. Prepare o pacote e sirva somente o jogo com `python -m http.server 8080 --bind 127.0.0.1 --directory _site`
 2. Em outro terminal: `npx --yes cloudflared tunnel --url http://127.0.0.1:8080`
 3. Copie a URL `https://….trycloudflare.com` e mande para a galera (Chrome / Edge).
-
-## Desktop — link fixo (GitHub Pages)
-
-1. No GitHub: **Settings → Pages → Branch `stage-2` → / (root) → Save**
-2. Aguarde 1–2 min. Link: `https://caua-maia.github.io/Nave_Space/`
-3. Não precisa deixar o PC ligado.
 
 ## Celular — APK pelo USB-C
 
@@ -29,11 +25,12 @@ Compartilhe esse endereço no Chrome ou Edge (desktop). Ranking e save ficam no 
 Requisitos: [Android Studio](https://developer.android.com/studio) (SDK + platform-tools).
 
 ```powershell
-cd mobile
-npm install
-npm run sync:www
-npx cap add android
-npm run android:build
+Push-Location mobile
+npm.cmd ci
+npm.cmd run sync:www
+if (-not (Test-Path -LiteralPath android)) { npx.cmd cap add android }
+npm.cmd run android:build
+Pop-Location
 ```
 
 APK: `mobile\android\app\build\outputs\apk\debug\app-debug.apk`

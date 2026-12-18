@@ -1,7 +1,7 @@
 {
-  "_doc": "Linha de base do último bump local do CACHE (v79), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
-  "base": "v79",
-  "cache": 79,
+  "_doc": "Linha de base do último bump local do CACHE (v86), NÃO do que está no ar. Se um script mudou em relação a esta base, o ?v= dele no index.html precisa ser maior que o daqui, e o CACHE do sw.js maior que \"cache\" (sem SELF_CHECK_LOTE=1 isso é falha). Atualize este arquivo junto com o bump do CACHE. O que está de fato no GitHub Pages fica em \"published\" (atualize a cada deploy).",
+  "base": "v86",
+  "cache": 86,
   "published": {
     "site": "https://caua-maia.github.io/Nave_Space/",
     "branch": "stage-2",
@@ -16,32 +16,32 @@
       "sha256": "8782eedfcced855b00e41832978d3cdea2d50d9d0523cd6746b61e5676554840"
     },
     "js/audio.js": {
-      "v": 39,
-      "sha256": "d8b21cdb90df16f4791c52e1fa76d18a43133ba1b3e825e7274d6422bde24e4e"
+      "v": 42,
+      "sha256": "d2274e4d42c010fbd0e85ac07dcc8297099360de640e5ba63ae4083ebbd758dd"
     },
     "js/input.js": {
-      "v": 41,
-      "sha256": "1d94da47a2fcdce39e84183f43304cc931a1d04f8f0c1e09a83dd9c0f9f7b658"
+      "v": 44,
+      "sha256": "7e66b98a759d88460e82f11d2bc0e5472f17f510cdc31cb70791ebe147b25c31"
     },
     "js/platform.js": {
       "v": 39,
       "sha256": "2641d18262367431e11e0839d6a4cc449d6835e7230efe637069aa53cc0b55a9"
     },
     "js/help-controls.js": {
-      "v": 1,
-      "sha256": "759e781979c47cc981a4f49db9583cf1005597562e4ab685d09e53a2314f9930"
+      "v": 2,
+      "sha256": "eeb00b851be61e8f6eeb2653dd7de1271255192a27c116400df8c21c8e9300db"
     },
     "js/touch.js": {
-      "v": 40,
-      "sha256": "463250fe91eda820de51dee8ee1a1d39032cd776dfb02f78cc8ee1e7e73336a5"
+      "v": 42,
+      "sha256": "28828c0e6b91e1ac0fd7fdcc04cb7812ccfeb66326623b53a4236ed63d2c621f"
     },
     "js/entities.js": {
-      "v": 65,
-      "sha256": "8ac28e4ad956e5b5727c478e05e14aa5f9cc383f97bbf230e2bf3056557b4cd1"
+      "v": 67,
+      "sha256": "b6d7fbe789f03f3b3025df4b19c9b10732d3e807f8de80c178459d0668f9b2be"
     },
     "js/save.js": {
-      "v": 54,
-      "sha256": "7770e2fdc4c4bbf13a5756b805c9e3c2dfb5f86e495f8745e8fb3daeceff1b9a"
+      "v": 57,
+      "sha256": "c8ca41234afbd6053fa6d4503832355c1efd6f6dc5160105646396fc78dd6fb1"
     },
     "js/dev/dev-lab-defaults.js": {
       "v": 1,
@@ -56,28 +56,28 @@
       "sha256": "e25cdb746de5d9d06239f2e377472f792edccfe6a67997bb04f31a2162f04c01"
     },
     "js/cloud.js": {
-      "v": 59,
-      "sha256": "0f90a7ac5ec61d9f16ef0a7380a1952db20b7e3abfd8bfdf9285fbb42fe2d996"
+      "v": 60,
+      "sha256": "91b67b32c4d74f3d16c7cb65d680985cefb022324af5e0205ef5471b33d64073"
     },
     "js/settings.js": {
-      "v": 40,
-      "sha256": "a33121745b608cbe6e9dbab4e35a8a113992891cb3a79d8fca216421739b1cb0"
+      "v": 41,
+      "sha256": "427fb22741a8e7893889c84535ea55b58675c615f37d082b527d70790ae88fdd"
     },
     "js/megaboss/megaboss-titan.js": {
-      "v": 51,
-      "sha256": "5d81d73a792f811b4c5e6be093704e83e2c4d02bc95395f70953e6eb711fc4dd"
+      "v": 52,
+      "sha256": "547ffea8cf4941ae0b1f14264edd9fe1c690b5fb213c5efe284a2d6f0e2babbd"
     },
     "js/megaboss/megaboss-survival.js": {
-      "v": 47,
-      "sha256": "216f6e2b6ff01cc61fb5411a42fee716fb1bb5f33e73adec021d66dce2920a94"
+      "v": 49,
+      "sha256": "8894feb9268d91f430e93bd2c1ff724eb3e061b5ae2e04e17102181f8dafc269"
     },
     "js/megaboss/megaboss-prisma.js": {
-      "v": 48,
-      "sha256": "7ebea31586711e5c371fb82069163519a880cc9a1181cbee8db19681d0af87ef"
+      "v": 49,
+      "sha256": "691cbc4b6b64d4b868aca28280de330412e489820b97094b5d0630a26fbb1f74"
     },
     "js/megaboss/megaboss-orbita.js": {
-      "v": 52,
-      "sha256": "9189804e82bfb20585d8cf8448394625060df1778112364da0f4a91300c70a04"
+      "v": 53,
+      "sha256": "0ec954e615d6470d5547070175603a4329747b59b8377af3efeac07089436b08"
     },
     "js/easter-egg-stars.js": {
       "v": 8,
@@ -88,28 +88,32 @@
       "sha256": "4c35346d25b0dfee7e1a490761a23dbc3dd0585a4bb9b1ef646f5e6664156501"
     },
     "js/game/game-ui.js": {
-      "v": 7,
-      "sha256": "4e51c6cb2df30b3dca930b71a1ff1c13431312e2de70d08fb5fea44e14aabb86"
+      "v": 10,
+      "sha256": "86629423caf49b95e173f9ea1c5cce5b98be8358fbfcbfb168c929b4756de1fd"
     },
     "js/game/game-hud.js": {
-      "v": 3,
-      "sha256": "ce153efb89fc60798b047a9dfd556a143f17e82bb6580efcff8e605c460d3781"
+      "v": 6,
+      "sha256": "f0369c4f70310f4fc83a60b254cdc38c210386f67d7af5da746287a03888e97b"
     },
     "js/game/game-collide.js": {
-      "v": 4,
-      "sha256": "9d188f574859d238ec28f2a4e2a8d9136d51d6c39d25e8483eef064881b81b86"
+      "v": 5,
+      "sha256": "038914cac2f27b213c1dd69c29618503597334feec053437304a3f5215e44fea"
     },
     "js/game/game-spawn.js": {
-      "v": 1,
-      "sha256": "d28eb7e47cfcf45d8588f1c2a8106a337f6e5b557ca5efc8dee68a2fa2d03f03"
+      "v": 3,
+      "sha256": "1ca206b3730d2d5de18126fd6e36ca5753973820d836865515b2be09f48a3ac2"
     },
     "js/game.js": {
-      "v": 86,
-      "sha256": "7bb7f66d2b6584c9f57c50673caac7506a9aaefcd230c11d22560f89cd9016a0"
+      "v": 93,
+      "sha256": "73a9405f9261195e7e9450662bebc7eea4ec44f057680d9c90c68ce6fa143024"
     },
     "js/main.js": {
       "v": 43,
       "sha256": "1ca2e5fa7dd00a30528c003efc35fd024222692d8969a5879c97a158a827d53c"
+    },
+    "js/game/game-upgrades.js": {
+      "v": 1,
+      "sha256": "db1605b37528dff1cf6386f60c46558aeb15a10c633668951ea6daa666f2764f"
     }
   }
 }

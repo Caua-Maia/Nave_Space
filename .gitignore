@@ -13,3 +13,5 @@ mobile/node_modules/
 mobile/www/
 mobile/android/
 mobile/.gradle/
+/_site/
+/ASTRA-web-v*.zip

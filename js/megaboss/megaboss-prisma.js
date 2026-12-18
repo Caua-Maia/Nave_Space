@@ -51,6 +51,7 @@ class PrismaMega {
     this.sweepStart = 0;
     this.sweepEnd = 0;
     this.sweepPos = 0;
+    this.sweepHalf = this.beamHalfWidth();
     this.sweepOrigin = { x: 0, y: 0 };
     this.palette = { stroke: "#4de8ff", fill: "#0a1420", vital: "#ffb347" };
   }
@@ -106,17 +107,12 @@ class PrismaMega {
     const dy = this.goalY - this.y;
     const d = Math.hypot(dx, dy) || 1;
     if (d < 22 || this.wanderWait <= 0) this.pickWanderGoal(w, h);
-    const speed = this.currentPattern === "SWEEP_FIRE" ? 36 : this.moveSpeed;
-    this.x += (dx / d) * speed * dt;
-    this.y += (dy / d) * speed * dt;
+    this.x += (dx / d) * this.moveSpeed * dt;
+    this.y += (dy / d) * this.moveSpeed * dt;
     this.x = Math.max(this.r + 16, Math.min(w - this.r - 16, this.x));
-    this.y = Math.max(this.r + 18, Math.min(h * 0.68, this.y));
-  }
-
-  refreshSweepOrigin() {
-    const spot = this.weakSpots[this.sweepCanon];
-    if (!spot || !spot.alive) return;
-    this.sweepOrigin = this.getWeakSpotWorldPos(spot);
+    const dpr = typeof window !== "undefined" ? window.GameDpr || 1 : 1;
+    const minY = Math.min(h * 0.35, 88 * dpr + this.triRadius + 20);
+    this.y = Math.max(this.r + 18, minY, Math.min(h * 0.68, this.y));
   }
 
   updateIntro(dt, w, h) {
@@ -154,6 +150,7 @@ class PrismaMega {
     this.sweepStart = mid - spread * 0.5;
     this.sweepEnd = mid + spread * 0.5;
     this.sweepPos = 0;
+    this.sweepHalf = this.beamHalfWidth();
   }
 
   beamHalfWidth() {
@@ -166,16 +163,19 @@ class PrismaMega {
     if (!this.alive) return;
     this.t += dt;
     this.pulseAngle += dt * 2.5;
-    const spinRate = (0.22 + this.survivalPhase * 0.06) * (this.patternScale || 1);
-    if (this.currentPattern !== "SWEEP_FIRE") this.spin += dt * spinRate;
-    this.wander(dt, w, h);
-    if (this.currentPattern === "SWEEP_CHARGE" || this.currentPattern === "SWEEP_FIRE") {
-      this.refreshSweepOrigin();
+    const sweeping = this.currentPattern === "SWEEP_CHARGE" || this.currentPattern === "SWEEP_FIRE";
+    if (!sweeping) {
+      this.spin += dt * (0.22 + this.survivalPhase * 0.06) * this.patternScale;
+      this.wander(dt, w, h);
+    } else if (!this.weakSpots[this.sweepCanon].alive) {
+      // Destruir o canhão corta tanto a carga quanto o feixe em curso.
+      if (this.currentPattern === "SWEEP_FIRE") AudioFx.beamLaserStop();
+      this.currentPattern = "IDLE";
+      this.patternTimer = 0.65;
     }
     this.syncShieldFromWeakSpots();
 
     this.patternTimer -= dt;
-    const tele = (this.telegraphScale || 1) * (0.85 + Math.random() * 0.25);
     const pace = this.patternScale || 1;
     this._pace = pace;
 
@@ -195,7 +195,7 @@ class PrismaMega {
         }
         this.pickNextSweep(player);
         this.currentPattern = "SWEEP_CHARGE";
-        this.patternTimer = 1 * tele;
+        this.patternTimer = this.telegraphScale;
       }
     } else if (this.currentPattern === "SWEEP_CHARGE") {
       if (this.patternTimer <= 0) {
@@ -238,13 +238,13 @@ class PrismaMega {
 
   applyHazards(dt, w, h, player, remote) {
     if (!this.alive) return;
-    if (this.currentPattern !== "SWEEP_FIRE") return;
+    if (this.currentPattern !== "SWEEP_FIRE" || !this.weakSpots[this.sweepCanon].alive) return;
     const ships = remote ? [player, remote] : [player];
     const ox = this.sweepOrigin.x;
     const oy = this.sweepOrigin.y;
     const beamA = this.currentSweepAngle();
-    const half = this.beamHalfWidth();
-    const reach = Math.max(w, h) * 1.4;
+    const half = this.sweepHalf;
+    const reach = Math.hypot(w, h);
     for (const ship of ships) {
       if (!ship || ship.hp <= 0) continue;
       const dx = ship.x - ox;
@@ -255,7 +255,7 @@ class PrismaMega {
       let da = a - beamA;
       while (da > Math.PI) da -= Math.PI * 2;
       while (da < -Math.PI) da += Math.PI * 2;
-      if (Math.abs(da) <= half) megaBeamDamage(ship, 22 * dt);
+      if (Math.abs(da) <= half) megaBeamDamage(ship, 22 * dt, "Varredura do Prisma");
     }
   }
 
@@ -275,7 +275,7 @@ class PrismaMega {
     const r = spot.r;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, TAU);
-    ctx.fillStyle = this.palette.vital || "#ffb347";
+    ctx.fillStyle = spot.hitIframes > 0 ? "#fff" : this.palette.vital;
     ctx.shadowBlur = 14;
     ctx.shadowColor = "#ffb347";
     ctx.fill();
@@ -290,48 +290,38 @@ class PrismaMega {
     ctx.stroke();
   }
 
-  drawSweepTelegraph(ctx, w, h) {
+  // A prévia inclui as duas extremidades do feixe, com a mesma folga no canhão.
+  traceSweep(ctx, w, h, start, end) {
     const ox = this.sweepOrigin.x;
     const oy = this.sweepOrigin.y;
-    const len = Math.max(w, h) * 1.2;
-    ctx.save();
-    ctx.strokeStyle = "rgba(255, 179, 71, 0.75)";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([8, 8]);
-    for (const a of [this.sweepStart, this.sweepEnd]) {
-      ctx.beginPath();
-      ctx.moveTo(ox, oy);
-      ctx.lineTo(ox + Math.cos(a) * len, oy + Math.sin(a) * len);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 0.35;
-    ctx.fillStyle = "rgba(255, 179, 71, 0.2)";
+    const lo = start - this.sweepHalf;
+    const hi = end + this.sweepHalf;
     ctx.beginPath();
-    ctx.moveTo(ox, oy);
-    ctx.arc(ox, oy, len, this.sweepStart, this.sweepEnd, this.sweepEnd < this.sweepStart);
+    ctx.arc(ox, oy, Math.hypot(w, h), lo, hi);
+    ctx.arc(ox, oy, 28, hi, lo, true);
     ctx.closePath();
-    ctx.fill();
-    ctx.restore();
   }
 
-  drawSweepBeam(ctx, w, h) {
-    const ox = this.sweepOrigin.x;
-    const oy = this.sweepOrigin.y;
-    const len = Math.max(w, h) * 1.2;
+  drawSweep(ctx, w, h) {
+    const firing = this.currentPattern === "SWEEP_FIRE";
     const a = this.currentSweepAngle();
-    const half = this.beamHalfWidth();
     ctx.save();
-    ctx.translate(ox, oy);
+    this.traceSweep(ctx, w, h, a, firing ? a : this.sweepEnd);
+    ctx.lineWidth = 2;
+    if (!firing) ctx.setLineDash([8, 8]);
+    ctx.strokeStyle = firing ? "#ff5577" : "#ffb347";
+    ctx.fillStyle = firing ? "rgba(255,51,102,0.55)" : "rgba(255,179,71,0.15)";
+    ctx.fill();
+    ctx.stroke();
+    // Raio claro indica o lado inicial da varredura.
+    ctx.translate(this.sweepOrigin.x, this.sweepOrigin.y);
     ctx.rotate(a);
-    ctx.shadowBlur = 18;
-    ctx.shadowColor = "#4de8ff";
-    ctx.fillStyle = "rgba(77, 232, 255, 0.55)";
-    const bw = Math.tan(half) * len * 0.35 + 18;
-    ctx.fillRect(0, -bw * 0.5, len, bw);
-    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
-    ctx.shadowBlur = 0;
-    ctx.fillRect(0, -4, len, 8);
+    ctx.beginPath();
+    ctx.moveTo(28, 0);
+    ctx.lineTo(Math.hypot(w, h), 0);
+    ctx.lineWidth = firing ? 5 : 2;
+    ctx.strokeStyle = "#fff";
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -366,7 +356,11 @@ class PrismaMega {
     }
 
     ctx.beginPath();
-    ctx.arc(0, 0, 14, 0, TAU);
+    ctx.arc(0, 0, this.shieldActive ? 14 : this.bulletHullRadius(), 0, TAU);
+    if (!this.shieldActive) {
+      ctx.fillStyle = "#ffb347";
+      ctx.fill();
+    }
     ctx.strokeStyle = "rgba(77, 232, 255, 0.35)";
     ctx.stroke();
     ctx.restore();
@@ -380,7 +374,7 @@ class PrismaMega {
       ctx.restore();
     }
 
-    if (this.currentPattern === "SWEEP_CHARGE") this.drawSweepTelegraph(ctx, w, h);
-    else if (this.currentPattern === "SWEEP_FIRE") this.drawSweepBeam(ctx, w, h);
+    if ((this.currentPattern === "SWEEP_CHARGE" || this.currentPattern === "SWEEP_FIRE") &&
+        this.weakSpots[this.sweepCanon].alive) this.drawSweep(ctx, w, h);
   }
 }

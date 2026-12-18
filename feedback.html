@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#05070f" />
+    <link rel="icon" href="icons/icon-192.png" />
+    <title>Teste de voo · Space Survivor</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; color: #e9f7ff; background: radial-gradient(ellipse at top, #102542, #05070f 65%); font: 16px/1.5 system-ui, sans-serif; }
+      main { margin: auto; max-width: 680px; padding: 38px 20px 68px; }
+      a, small { color: #73efff; }
+      small { display: block; font-weight: 700; letter-spacing: .2em; margin-top: 32px; }
+      h1 { margin: 8px 0; line-height: 1.1; font-size: clamp(30px, 6vw, 48px); }
+      p { color: #b1c9e1; }
+      label { display: block; margin-top: 22px; font-weight: 600; }
+      textarea { display: block; margin-top: 6px; padding: 12px; width: 100%; border: 1px solid #40607b; border-radius: 6px; background: #081324; color: inherit; font: inherit; resize: vertical; }
+      button { border-radius: 5px; padding: 14px 24px; font: inherit; font-weight: 700; cursor: pointer; background: #73efff; color: #061420; border: 0; }
+      :focus-visible { outline: 3px solid #ffca65; outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a href="index.html">Voltar ao jogo</a>
+      <small>SPACE SURVIVOR / TESTE DE VOO</small>
+      <h1>Como foi sua partida?</h1>
+      <p>Conte o que aconteceu enquanto jogava. Você pode pular perguntas. Evite incluir dados pessoais.</p>
+      <form id="feedback">
+        <label>Você entendeu como jogar? O que precisou descobrir?<textarea rows="2" maxlength="1200"></textarea></label>
+        <label>Como foi a sensação de mirar e atirar?<textarea rows="2" maxlength="1200"></textarea></label>
+        <label>Quando perdeu vida, conseguiu perceber a causa?<textarea rows="2" maxlength="1200"></textarea></label>
+        <label>Qual nave você escolheu e por quê?<textarea rows="2" maxlength="1200"></textarea></label>
+        <label>Algum chefe ficou na memória? Qual momento?<textarea rows="2" maxlength="1200"></textarea></label>
+        <label>O que ficou repetitivo?<textarea rows="2" maxlength="1200"></textarea></label>
+        <label>Você jogaria outra partida? Por quê?<textarea rows="2" maxlength="1200"></textarea></label>
+        <p>O arquivo fica no seu aparelho. Compartilhe com quem organizou o teste se quiser. Nada é enviado automaticamente.</p>
+        <button type="submit">Baixar respostas</button>
+        <p role="status" id="status"></p>
+      </form>
+    </main>
+    <script>
+      document.getElementById("feedback").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const answers = Array.from(document.querySelectorAll("textarea"))
+          .filter(field => field.value.trim())
+          .map(field => field.parentElement.firstChild.textContent + "\n" + field.value.trim());
+        const status = document.getElementById("status");
+        if (!answers.length) {
+          status.textContent = "Escreva pelo menos uma resposta para baixar.";
+          return;
+        }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([answers.join("\n\n")], { type: "text/plain;charset=utf-8" }));
+        link.download = "space-survivor-feedback.txt";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        status.textContent = "Arquivo preparado. Confira os downloads do navegador.";
+      });
+    </script>
+  </body>
+</html>

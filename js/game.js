@@ -29,6 +29,7 @@
   let combo = 0;
   let comboTime = 0;
   let wave = 1;
+  let waveTime = 0;
   let elapsed = 0;
   let spawnRock = 0;
   let spawnEnemy = 0;
@@ -87,6 +88,55 @@
   let emillyWasOn = false;
   let worldSeq = 1;
   let els = {};
+  let devStats = null;
+  let flashTimer;
+
+  function clearFlash() {
+    clearTimeout(flashTimer);
+    els.flash.style.opacity = "0";
+    els.flash.style.transform = "";
+  }
+
+  function showFlash(message, ms, comboPop = false) {
+    clearTimeout(flashTimer);
+    els.flash.textContent = message;
+    els.flash.style.opacity = "1";
+    els.flash.style.transform = comboPop ? "translateX(-50%) scale(1.15)" : "";
+    flashTimer = setTimeout(clearFlash, ms);
+  }
+  // Eventos mínimos da aba, sem nome, identificador, armazenamento ou envio.
+  const sessionEvents = [];
+  function recordEvent(event, detail = {}) {
+    if (sessionEvents.length >= 64) sessionEvents.shift();
+    sessionEvents.push({ event, ...detail });
+  }
+
+  function setDevStats(active) {
+    devStats = active && debugKeysAllowed()
+      ? { frames: 0, ms: 0, peak: 0, contacts: 0 }
+      : null;
+    if (!els.devStats) return;
+    els.devStats.classList.toggle("hidden", !devStats);
+    els.devStats.textContent = devStats ? "FPS …" : "";
+  }
+
+  function measureDevFrame(ms, contacts) {
+    if (!devStats || !(ms > 0)) return;
+    const d = devStats;
+    d.frames++;
+    d.ms += ms;
+    d.peak = Math.max(d.peak, ms);
+    d.contacts += contacts;
+    if (d.ms < 500) return;
+    const actors = 1 + rocks.length + enemies.length + powers.length + bosses.length + bossDrones.length + (megaBoss ? 1 : 0);
+    els.devStats.textContent = [
+      `${Math.round(1000 * d.frames / d.ms)} FPS · ${(d.ms / d.frames).toFixed(1)} ms · máx ${d.peak.toFixed(1)}`,
+      `Ent ${actors} · Balas ${bullets.length + heartShots.length} · Part ${particles.length}`,
+      `Colisões/quadro ${(d.contacts / d.frames).toFixed(2)}`,
+      `Livres I ${EnemyPool.available()} B ${BulletPool.available()} P ${ParticlePool.available()}`,
+    ].join("\n");
+    d.frames = d.ms = d.contacts = 0;
+  }
 
   function data() {
     return Save.load();
@@ -103,6 +153,7 @@
   }
 
   function rumble(ms, mag) {
+    if (document.body.dataset.vibrate === "0") return;
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const p of pads) {
       if (p && p.vibrationActuator) {
@@ -176,7 +227,7 @@
   }
 
   function loopFrozen() {
-    return state === "pause" || state === "dead" || state === "clear" || state === "win";
+    return state === "pause" || state === "upgrade" || state === "dead" || state === "clear" || state === "win";
   }
 
   function overlayOpen() {
@@ -660,13 +711,10 @@
     }
     const p = spawnEdge(w, h, 90);
     bosses.push(new Boss(p.x, p.y, kind));
+    recordEvent("boss_started", { boss: kind, wave, mode });
     AudioFx.boss();
     rumble(220, 0.45);
-    els.flash.textContent = bosses[0].name;
-    els.flash.style.opacity = "1";
-    setTimeout(() => {
-      els.flash.style.opacity = "0";
-    }, 700);
+    showFlash(bosses[0].name, 700);
   }
 
   function dropHeal(x, y) {
@@ -675,6 +723,7 @@
   }
 
   function resetArena() {
+    clearFlash();
     player = new Player(w * 0.5, h * 0.5, selectedShipId);
     drainBullets(bullets);
     bullets = [];
@@ -694,7 +743,7 @@
     wave = 1;
     elapsed = 0;
     spawnRock = 0.5;
-    spawnEnemy = 5;
+    spawnEnemy = mode === "survival" ? 4 : 5;
     spawnHeal = 9;
     shake = 0;
     bossPhase = false;
@@ -723,8 +772,21 @@
     if (likeDevLab()) return;
     const n = mode === "story" ? 3 : 4;
     for (let i = 0; i < n; i++) {
-      const p = spawnEdge(w, h, 80);
-      rocks.push(new Asteroid(p.x, p.y, 2 + (Math.random() < 0.5 ? 1 : 0)));
+      if (mode === "survival") {
+        // O primeiro alvo fica no eixo de tiro inicial. Os demais cruzam a arena sem cercar a nave.
+        if (i === 0) {
+          const target = new Asteroid(player.x + Math.min(270, w * 0.32), player.y, 1, -21, 0);
+          target.starter = true;
+          rocks.push(target);
+        } else {
+          const x = [0, 0.15, 0.72, 0.26][i] * w;
+          const y = [0, 0.62, 0.22, 0.88][i] * h;
+          rocks.push(new Asteroid(x, y, i === 2 ? 3 : 2, i === 2 ? -30 : 22, i === 1 ? 32 : -20));
+        }
+      } else {
+        const p = spawnEdge(w, h, 80);
+        rocks.push(new Asteroid(p.x, p.y, 2 + (Math.random() < 0.5 ? 1 : 0)));
+      }
     }
   }
 
@@ -735,12 +797,17 @@
     // Só a sessão do próprio Sobrevivência: a partida salva da História (se houver) fica intacta.
     Save.clearSession("survival");
     mode = "survival";
+    waveTime = 0;
     score = 0;
     stageStartScore = 0;
     lastBossWave = 0;
     resetArena();
+    RunUpgrades.start(player);
+    recordEvent("run_started", { ship: player.shipId });
     requestRun();
     setPilotSlot(player, "");
+    const paint = Save.paints.find(p => p.id === data().career.paint);
+    if (paint?.color) player.pilotColor = paint.color;
     if (els.btnSaveScore) els.btnSaveScore.classList.remove("hidden");
     if (els.overNameRow) els.overNameRow.classList.remove("hidden");
     state = "play";
@@ -792,6 +859,8 @@
     stageStartScore = 0;
     lastBossWave = 9999;
     resetArena();
+    setDevStats(true);
+    last = 0;
     setPilotSlot(player, "");
     wave = 12;
     elapsed = 0;
@@ -806,6 +875,7 @@
     els.hud.classList.remove("hidden");
     refreshTitle();
     const fight = pendingDevFight || parseDevFight("mega:titan");
+    recordEvent("dev_fight_started", { boss: fight.id, ship: player.shipId });
     if (fight.type === "mega") announceSurvivalMega(fight.id);
     else spawnBoss(fight.id);
   }
@@ -900,6 +970,7 @@
   }
 
   function enterHangar() {
+    recordEvent("menu_enter");
     Save.setOptions({ introSeen: true });
     state = "menu";
     refreshTitle();
@@ -920,6 +991,10 @@
   }
 
   function goMenu() {
+    clearFlash();
+    if (mode === "survival" && state === "pause") recordEvent("run_ended", { wave, seconds: Math.floor(elapsed), reason: "menu" });
+    recordEvent("menu_enter");
+    setDevStats(false);
     hangupLink();
     state = "menu";
     finishMegaBossCleanup();
@@ -955,7 +1030,7 @@
       case "wave_implausible":
       case "score_implausible":
       case "input_invalid":
-        return "Nuvem recusou: pontuação incompatível com esta partida.";
+        return "Envio recusado por pontuação incompatível com esta partida.";
       case "no_run":
         if (startFailReason === "rate_limit" || startFailReason === "busy") {
           return "Muitas partidas seguidas; esta não vale para o ranking.";
@@ -981,15 +1056,16 @@
       Save.pushBoard(kind, entry);
       localSavedSignature = signature || "";
     }
+    const localText = Save.isPersistent() ? `Registro de ${who} salvo neste aparelho.` : `Registro de ${who} disponível apenas nesta aba.`;
     if (kind !== "survival" || typeof Cloud === "undefined" || typeof Cloud.submitRun !== "function") {
-      if (msgEl) msgEl.textContent = `Registro de ${who} salvo neste aparelho.`;
+      if (msgEl) msgEl.textContent = localText;
       return Promise.resolve({ where: "local", ok: false, final: true });
     }
     const sentRun = runId;
     const ticket = runTicket;
     const saveState = state;
     if (!sentRun) {
-      if (msgEl) msgEl.textContent = `Registro de ${who} salvo neste aparelho. ${cloudRankFailText("no_run")}`;
+      if (msgEl) msgEl.textContent = `${localText} ${cloudRankFailText("no_run")}`;
       return Promise.resolve({ where: "local", ok: false, final: true });
     }
     if (msgEl) msgEl.textContent = "Salvando no ranking…";
@@ -1004,8 +1080,8 @@
         if (result.final && runId === sentRun) runId = null;
         const samePlay = ticket === runTicket && state === saveState;
         const text = result.ok
-          ? `Registro de ${result.name || who} salvo local e enviado ao ranking global.`
-          : `Registro de ${who} salvo neste aparelho. ${cloudRankFailText(result.reason)}`;
+          ? Save.isPersistent() ? `Registro de ${result.name || who} salvo local e enviado ao ranking global.` : "Enviado ao ranking global. Registro local temporário."
+          : `${localText} ${cloudRankFailText(result.reason)}`;
         if (samePlay && msgEl) msgEl.textContent = text;
         return { where: result.ok ? "cloud" : "local-fallback", ok: !!result.ok, final: !!result.final, reason: result.reason, stale: !samePlay };
       });
@@ -1013,6 +1089,7 @@
 
   function gameOver() {
     if (state === "dead") return;
+    setDevStats(false);
     finishMegaBossCleanup();
     state = "dead";
     Save.clearSession(mode);
@@ -1037,6 +1114,17 @@
       els.overText.textContent = `Lab DEV · ${who} · ${player.shipName || selectedShipId} · ${formatTime(elapsed)} · ranking desligado`;
     } else {
       els.overText.textContent = `Score ${score.toLocaleString("pt-BR")} · onda ${wave} · ${formatTime(elapsed)}`;
+    }
+    if (player.hp <= 0 && player.lastDamageSource) els.overText.textContent += ` · Causa: ${player.lastDamageSource}`;
+    els.overBuild.textContent = player.build ? RunUpgrades.summary(player.build) : "";
+    els.overReward.textContent = "";
+    if (mode === "survival") {
+      recordEvent("player_died", { wave, cause: player.lastDamageSource });
+      recordEvent("run_ended", { wave, seconds: Math.floor(elapsed), score, reason: "death" });
+      const reward = Save.rewardFlight(wave, SurvivalMega.defeatedCount());
+      els.overReward.textContent = reward.earned
+        ? `+${creditLabel(reward.earned)}${reward.bonus ? " · objetivo da onda 4 concluído" : ""} · saldo ${reward.credits}`
+        : "Chegue à onda 2 para ganhar 1 crédito de pintura.";
     }
     if (els.btnSaveScore) els.btnSaveScore.classList.toggle("hidden", mode === "link" || likeDevLab());
     if (els.overNameRow) els.overNameRow.classList.toggle("hidden", mode === "link" || likeDevLab());
@@ -1073,10 +1161,15 @@
 
   function pauseToggle() {
     if (state === "play") {
+      els.pauseBuild.textContent = player.build ? RunUpgrades.summary(player.build) : "";
+      AudioFx.bossWarningStop();
+      AudioFx.beamLaserStop();
       state = "pause";
       syncPauseSave();
       showView("pause");
     } else if (state === "pause") {
+      if (bossState === "WARN" || bossState === "INTRO") AudioFx.bossWarningStart();
+      if (megaBoss && ["BEAM_FIRE", "SWEEP_FIRE"].includes(megaBoss.currentPattern)) AudioFx.beamLaser();
       state = "play";
       hideOverlay();
     }
@@ -1084,6 +1177,7 @@
 
   function addScore(base, x, y, tags) {
     tags = tags || {};
+    if (tags.boss) recordEvent("boss_defeated", { boss: megaBoss?.profileId || bosses[0]?.kind, wave, mode });
     let pts = base;
     const sid = tags.shipId || (player && player.shipId) || "lanca";
     const perks = shipPerks(sid);
@@ -1099,15 +1193,13 @@
     const gained = Math.floor(pts * multiplier());
     score += gained;
     stageScore += gained;
-    if (combo > 1 && combo % 5 === 0) {
+    if (chainsCombo && combo > 1 && combo % 5 === 0) {
       AudioFx.combo();
-      els.flash.textContent = `COMBO x${combo}`;
-      els.flash.style.opacity = "1";
-      els.flash.style.transform = "translateX(-50%) scale(1.15)";
-      setTimeout(() => {
-        els.flash.style.opacity = "0";
-        els.flash.style.transform = "translateX(-50%) scale(1)";
-      }, 420);
+      showFlash(`${combo} EM SÉRIE · ×${multiplier()}`, 420, true);
+    }
+    if (tags.starter) {
+      powers.push(new PowerUp(x, y, "rapid"));
+      return;
     }
     const low = player && player.hp < player.maxHp * 0.62;
     if (low && Math.random() < 0.2) dropHeal(x, y);
@@ -1147,17 +1239,14 @@
 
   function survivalSurge() {
     const d = survivalDifficulty();
-    const n = 2 + Math.floor(Math.random() * 3) + Math.floor(wave / 15);
+    const n = Math.min(d.enemyMax + 2 - enemies.length, 2 + Math.floor(Math.random() * 3) + Math.floor(wave / 15));
+    if (n <= 0) return;
     for (let i = 0; i < n; i++) {
-      const p = spawnEdge(w, h);
+      const p = spawnEdge(w, h, 8);
       const type = pickEnemyType(d.scale);
       spawnPooledEnemy(enemies, p.x, p.y, type, d.scale);
     }
-    els.flash.textContent = "SURTO!";
-    els.flash.style.opacity = "1";
-    setTimeout(() => {
-      els.flash.style.opacity = "0";
-    }, 500);
+    showFlash("SURTO!", 500);
   }
 
   function clearRocksNoScore() {
@@ -1216,11 +1305,7 @@
     if (combo > 0) comboTime = comboTimerMax();
     const label =
       typeof SurvivalMega !== "undefined" ? SurvivalMega.def(survivalMegaTypeId).name : "MEGA BOSS";
-    els.flash.textContent = `ALERTA — ${label}`;
-    els.flash.style.opacity = "1";
-    setTimeout(() => {
-      els.flash.style.opacity = "0";
-    }, 900);
+    showFlash(`ALERTA — ${label}`, 900);
     AudioFx.bossWarningStart();
     rumble(120, 0.35);
     if (els.bossHudMega) els.bossHudMega.classList.add("hidden");
@@ -1260,7 +1345,13 @@
       if (player.hp < player.maxHp) dropHeal(megaBoss.x, megaBoss.y);
       else if (Math.random() < 0.55) powers.push(new PowerUp(megaBoss.x, megaBoss.y, "shield"));
     }
-    spawningEnabled = !likeDevLab();
+    // O tiro vencedor ainda está sendo processado. Preserve os índices até o fim de collide().
+    for (const shot of bullets) {
+      if (shot.fromPlayer) continue;
+      shot.life = 0;
+      shot.ghost = true;
+    }
+    bossDrones.length = 0;
     AudioFx.beamLaserStop();
     AudioFx.bossWarningStop();
   }
@@ -1297,6 +1388,7 @@
         AudioFx.boss();
         rumble(200, 0.5);
         bossState = "FIGHT";
+        recordEvent("boss_started", { boss: survivalMegaTypeId, wave, mode });
         megaBoss.introLerp = 1;
         megaBoss.y = megaBoss.targetAnchorY != null ? megaBoss.targetAnchorY : h * 0.22;
         if (typeof megaBoss.onFightStart === "function") megaBoss.onFightStart();
@@ -1308,7 +1400,9 @@
       }
     } else if (bossState === "FIGHT") {
       if (megaBoss.survivalMode && typeof SurvivalMega !== "undefined") {
+        const previousPhase = SurvivalMega.getPhase();
         SurvivalMega.tickPhase(dt, megaBoss);
+        if (previousPhase !== SurvivalMega.getPhase()) AudioFx.phase();
         if (megaBoss.survivalPhase != null) megaBoss.survivalPhase = SurvivalMega.getPhase();
       }
       megaBoss.updateFight(dt, w, h, player, bullets, remote);
@@ -1327,7 +1421,6 @@
         if (mode === "story" && stageId === 8) completeStage();
       }
     }
-    updateMegaBossHud();
   }
 
   function spawnMegaBossDrones(dt) {
@@ -1371,7 +1464,7 @@
         const dmg = megaBulletDamage(b);
         applyVitalHp(spot, dmg);
         burst(pos.x, pos.y, "#ffcc00", 8, 200);
-        AudioFx.hit();
+        AudioFx.impact();
         if (spot.hp <= 0) {
           spot.alive = false;
           burst(pos.x, pos.y, "#ff3366", 18, 260);
@@ -1393,7 +1486,7 @@
           const dmg = megaBulletDamage(b);
           megaBoss.coreHp -= dmg;
           burst(b.x, b.y, "#ff0055", 6, 200);
-          AudioFx.hit();
+          AudioFx.impact();
           if (megaBoss.coreHp <= 0) {
             megaBoss.coreHp = 0;
             triggerMegaBossDefeat();
@@ -1404,7 +1497,7 @@
     }
     for (let d = bossDrones.length - 1; d >= 0; d--) {
       const dr = bossDrones[d];
-      if (dist2(b, dr) < (b.r + dr.r) * (b.r + dr.r)) {
+      if (circleHitsBullet(b, dr.x, dr.y, dr.r)) {
         cutBullet(i);
         const dmg = Math.max(1, Math.round(b.dmg || 16));
         dr.hp -= dmg;
@@ -1559,7 +1652,13 @@
 
   function spawnBulletsFor(ship, x, y, aim, owner, msg) {
     const tint = ship.pilotColor || ship.color;
-    const baseDmg = ship.bulletDmg || 10;
+    const build = ship.build;
+    let critical = 1;
+    if (build) {
+      build.shots++;
+      if (combo >= 3 && build.shots % 4 === 0) critical += build.levels.crit * 0.5;
+    }
+    const baseDmg = (ship.bulletDmg || 10) * critical;
     const withMulti = msg ? (msg.multiMode | 0) > 0 : ship.multi > 0;
     const angles = msg ? anglesFromShotMsg(msg, ship, aim) : shotAnglesFor(ship, aim);
     const pe = shipPerks(ship.shipId);
@@ -1579,7 +1678,7 @@
         sx += Math.cos(a) * 18;
         sy += Math.sin(a) * 18;
       }
-      const b = spawnPooledBullet(bullets, sx, sy, a, ship.bulletSpeed, true, tint, dmg);
+      const b = spawnPooledBullet(bullets, sx, sy, a, ship.bulletSpeed, true, critical > 1 ? "#fff48b" : tint, dmg);
       b.shipId = ship.shipId;
       if (ship.shipId === "dardo") b.r = 2.2;
       if (ship.shipId === "bastiao") b.r = withMulti && angles.length > 3 ? 3.6 : 4.2;
@@ -1594,6 +1693,9 @@
       }
       if (mode === "link") b.owner = owner;
     });
+    if (build) RunUpgrades.onShot(ship, bullets, critical);
+    if (critical > 1) AudioFx.critical();
+    if (mode !== "link") return;
     return {
       t: "shot",
       x: w ? x / w : 0.5,
@@ -1613,8 +1715,8 @@
     let aimX = 0;
     let aimY = 0;
     let want = false;
-    const padAimDead = 0.18;
-    const touchFireDead = 0.2;
+    // Input e TouchControls já aplicaram a zona morta nos vetores.
+    const padAimDead = 0.02;
     if (input.pad && (input.pad.right.mag > padAimDead || input.pad.r2 > 0.12)) {
       if (input.pad.right.mag > padAimDead) {
         aimX = input.pad.right.x;
@@ -1625,7 +1727,7 @@
       }
       want = input.pad.shoot;
     } else if (input.touch && input.touch.mode) {
-      if (input.touch.right.mag > touchFireDead - 1e-6) {
+      if (input.touch.right.mag > 0) {
         aimX = input.touch.right.x;
         aimY = input.touch.right.y;
       } else {
@@ -1634,22 +1736,26 @@
       }
       want = input.touch.shoot;
     } else {
-      aimX = input.mouse.x - player.x;
-      aimY = input.mouse.y - player.y;
+      if (input.mouse.inside) {
+        aimX = input.mouse.x - player.x;
+        aimY = input.mouse.y - player.y;
+      }
       want = input.kbShoot;
     }
-    if (Math.hypot(aimX, aimY) > 0.01) player.aim = Math.atan2(aimY, aimX);
-    if (!want || player.cool > 0) return;
+    if (aimX || aimY) player.aim = Math.atan2(aimY, aimX);
+    if (!want || player.cool > 1e-8) return;
     const rateMs = player.fireRateMs > 0 ? player.fireRateMs : Math.round((player.gap || 0.2) * 1000);
     let gap = rateMs / 1000;
+    if (player.build) gap *= 1 - player.build.levels.rate * 0.12;
     if (player.rapid > 0) {
       const rapidScale = shipPerks(player.shipId).rapidGapScale;
       gap = gap * (rapidScale > 0 ? rapidScale : 0.82);
     }
-    player.cool = gap;
+    player.cool += gap;
+    player.muzzle = 0.065;
     const owner = mode === "link" && Net.role() === "guest" ? 1 : 0;
     const shotMsg = spawnBulletsFor(player, player.x, player.y, player.aim, owner);
-    AudioFx.shoot();
+    AudioFx.shoot(player.shipId);
     return shotMsg;
   }
 
@@ -1888,7 +1994,7 @@
       const label = pendingDevFight && pendingDevFight.label ? pendingDevFight.label : "o alvo";
       els.shipSubtitle.textContent = `Lab DEV · ${label}. Teste Lança, Dardo e Bastião neste confronto.`;
     } else {
-      els.shipSubtitle.textContent = "Lança equilibrada. Dardo rápido e frágil. Bastião tank, 2 tiros retos.";
+      els.shipSubtitle.textContent = "Escolha entre alcance, agilidade e proteção.";
     }
   }
 
@@ -1928,7 +2034,7 @@
     if (typeof GameLink !== "undefined") GameLink.onNet(type, msg);
   }
 
-  function strike(ship, dmg) {
+  function strike(ship, dmg, source) {
     if (!ship || ship.hp <= 0) return;
     const local = ship === player;
     const perks = shipPerks(ship.shipId);
@@ -1947,11 +2053,12 @@
       return;
     }
     if (!hit.hull) return;
+    ship.lastDamageSource = source || "Impacto";
     if (local && ship.shipId === "bastiao" && combo > 0 && perks.comboGuardCd && ship.comboGuardReady <= 0) {
       ship.comboGuardReady = perks.comboGuardCd;
       comboTime = comboTimerMax();
     }
-    burst(ship.x, ship.y, local ? "#4de8ff" : "#ff4d9a", 12, 220);
+    burst(ship.x, ship.y, "#ff536b", 10, 190);
     if (local) {
       AudioFx.hit();
       shake = Math.max(shake, 11);
@@ -1974,7 +2081,7 @@
         blastRings.push(new BlastRing(dr.x, dr.y, KAMIKAZE_BLAST_R));
         const ships = linkHost() && remote ? [player, remote] : [player];
         ships.forEach((ship) => {
-          if (dr.blastHits(ship)) strike(ship, KAMIKAZE_BLAST_DMG);
+          if (dr.blastHits(ship)) strike(ship, KAMIKAZE_BLAST_DMG, "Explosão de drone");
         });
       } else if (dr.kind === "kamikaze") {
         burst(dr.x, dr.y, "#8a5560", 6, 110);
@@ -2005,10 +2112,60 @@
   }
 
   function collide() {
-    GameCollide.run();
+    const contacts = GameCollide.run();
+    if (bossState === "OUTRO") pruneLive(bullets, (b) => b.life > 0, BulletPool.release);
+    return contacts;
+  }
+
+  let upgradeAxisHeld = false;
+
+  function openUpgrade() {
+    state = "upgrade";
+    upgradeAxisHeld = true;
+    RunUpgrades.render(player, wave);
+    showView("upgrade");
+    document.querySelector("[data-upgrade]")?.focus();
+    AudioFx.power();
+  }
+
+  function resolveUpgrade(index) {
+    if (state !== "upgrade") return;
+    const upgrade = player.build.choices[index];
+    if (!RunUpgrades.choose(player, index)) return;
+    if (upgrade) {
+      recordEvent("upgrade_selected", { wave, upgrade: upgrade.id });
+      AudioFx.phase();
+    }
+    state = "play";
+    hideOverlay();
+    hud();
+  }
+
+  function rerollUpgrades() {
+    if (state !== "upgrade" || !RunUpgrades.offer(player.build, true)) return;
+    RunUpgrades.render(player, wave);
+    document.querySelector("[data-upgrade]")?.focus();
+    AudioFx.power();
   }
 
   function handleOverlayInput(input) {
+    if (state === "pause" && document.body.classList.contains("hud-edit")) return;
+    if (state === "pause" && !document.getElementById("view-options").classList.contains("hidden")) {
+      if (input.pausePressed) closeOptions();
+      return;
+    }
+    if (state === "upgrade") {
+      const axis = Math.abs(input.move.x) > 0.5 ? input.move.x : input.move.y;
+      if (Math.abs(axis) < 0.3) upgradeAxisHeld = false;
+      if (Math.abs(axis) > 0.55 && !upgradeAxisHeld) {
+        const buttons = Array.from(document.querySelectorAll("#view-upgrade button:not(:disabled)"));
+        const pos = buttons.indexOf(document.activeElement);
+        buttons[(pos + Math.sign(axis) + buttons.length) % buttons.length]?.focus();
+        upgradeAxisHeld = true;
+      }
+      if (input.confirmPressed && document.activeElement?.closest?.("#view-upgrade")) document.activeElement.click();
+      return;
+    }
     if ((state === "dead" || state === "clear" || state === "win") && input.confirmPressed && !typing()) {
       if (state === "dead") document.getElementById("btn-retry").click();
       else if (state === "clear" && els.btnNext) els.btnNext.click();
@@ -2049,6 +2206,7 @@
     }
     emillyWasOn = love;
     const shot = tryShoot(input);
+    if (player.build) RunUpgrades.tick(player, dt, input.pulsePressed, bullets, blastRings);
     if (mode === "link") {
       easeRemote(dt);
       linkAcc += dt;
@@ -2085,12 +2243,17 @@
         return;
       }
     }
+    const previousWave = wave;
     if (mode !== "link" || linkHost()) spawnWaveStuff(dt);
 
     rocks.forEach((r) => r.update(dt, w, h));
-    enemies.forEach((e) => e.update(dt, w, h, pilotTarget(e), bullets, emillyLove() ? heartShots : null));
+    enemies.forEach((e) => e.update(dt, w, h, pilotTarget(e), bullets, love ? heartShots : null, enemies));
     bosses.forEach((b) => b.update(dt, w, h, pilotTarget(b), bullets));
+    const beforeMega = bullets.length;
     tickMegaBossEncounter(dt);
+    if (megaBoss && bullets.length > beforeMega) {
+      for (let i = beforeMega; i < bullets.length; i++) bullets[i].source = "Disparo de " + megaBoss.name;
+    }
     bossDrones.forEach((d) => d.update(dt, w, h, player, megaBoss));
     resolveSpentDrones();
     blastRings.forEach((r) => r.update(dt));
@@ -2107,16 +2270,19 @@
       (b) => BulletPool.release(b)
     );
     pruneLive(particles, (p) => p.life > 0, (p) => ParticlePool.release(p));
-    heartShots = heartShots.filter((h) => h.life > 0 && h.x > -80 && h.x < w + 80 && h.y > -80 && h.y < h + 80);
-    powers = powers.filter((p) => p.life > 0);
+    pruneLive(heartShots, (shot) => shot.life > 0 && shot.x > -80 && shot.x < w + 80 && shot.y > -80 && shot.y < h + 80);
+    pruneLive(powers, (p) => p.life > 0);
 
-    collide();
+    const contacts = collide();
     shake *= 0.88;
     if (player.hp <= 0 || (linkHost() && remote && remote.hp <= 0)) {
       if (mode === "link") Net.send({ t: "down" });
       gameOver();
+    } else if (player.build && previousWave !== wave && RunUpgrades.onWave(player, wave)) {
+      openUpgrade();
     }
     hud();
+    return contacts;
   }
 
   function hud() {
@@ -2127,13 +2293,14 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = "#05070f";
     ctx.fillRect(0, 0, w, h);
-    const sx = shake ? rand(-shake, shake) : 0;
-    const sy = shake ? rand(-shake, shake) : 0;
+    const amplitude = window.GameReducedMotion ? 0 : Math.min(6, shake * 0.55);
+    const sx = amplitude ? rand(-amplitude, amplitude) : 0;
+    const sy = amplitude ? rand(-amplitude, amplitude) : 0;
     ctx.translate(sx, sy);
 
     const starSpd =
       typeof EasterEggStars !== "undefined" ? EasterEggStars.starfieldSpeed() : 1;
-    const starStep = starSpd * 0.016;
+    const starStep = window.GameReducedMotion ? 0 : starSpd * 0.016;
     for (const st of stars) {
       ctx.fillStyle = `rgba(200,220,255,${0.25 + st.z * 0.5})`;
       ctx.fillRect(st.x, st.y, st.s, st.s);
@@ -2162,6 +2329,7 @@
       ctx.restore();
     }
     if (player && state !== "menu" && state !== "link-lobby") {
+      if (player.build) RunUpgrades.drawDrones(ctx, player);
       player.draw(ctx);
       ctx.save();
       ctx.strokeStyle = "rgba(77,232,255,0.25)";
@@ -2210,16 +2378,19 @@
       armLoop();
       return;
     }
-    const dt = Math.min(0.033, (t - last) / 1000 || 0.016);
+    const rawMs = last ? t - last : 0;
+    const dt = rawMs > 0 ? Math.min(1 / 30, rawMs / 1000) : 1 / 60;
     last = t;
     if (hitStopLeft > 0) {
       hitStopLeft = Math.max(0, hitStopLeft - dt);
+      if (devStats) measureDevFrame(rawMs, 0);
       draw();
       return;
     }
     const input = Input.snapshot();
     if (state === "menu" && els.menuPad) els.menuPad.textContent = Input.status();
-    update(dt, input);
+    const contacts = update(dt, input);
+    if (devStats && state === "play") measureDevFrame(rawMs, contacts || 0);
     draw();
     if (loopFrozen()) {
       cancelAnimationFrame(rafId);
@@ -2251,7 +2422,7 @@
     if (typeof matchMedia === "function" && !window._kamiReduceMq) {
       window._kamiReduceMq = matchMedia("(prefers-reduced-motion: reduce)");
       const syncReduce = () => {
-        window.GameReducedMotion = !!window._kamiReduceMq.matches;
+        window.GameReducedMotion = document.body.dataset.reduceMotion === "1" || !!window._kamiReduceMq.matches;
       };
       syncReduce();
       if (window._kamiReduceMq.addEventListener) window._kamiReduceMq.addEventListener("change", syncReduce);
@@ -2259,7 +2430,28 @@
     }
     const nw = Math.max(1, Math.floor(box.width * dpr));
     const nh = Math.max(1, Math.floor(box.height * dpr));
-    if (canvas.width === nw && canvas.height === nh) return;
+    if (w === nw && h === nh && canvas.width === nw && canvas.height === nh) return;
+    if (w && h && player && mode !== "link" && ["play", "pause", "upgrade", "options"].includes(state)) {
+      // Mantém o enquadramento ao girar o celular, inclusive durante uma escolha.
+      const sx = nw / w, sy = nh / h;
+      for (const group of [[player], bullets, heartShots, rocks, enemies, powers, bosses, bossDrones,
+        particles, blastRings, megaBoss ? [megaBoss] : []]) {
+        for (const obj of group) {
+          obj.x *= sx;
+          obj.y *= sy;
+        }
+      }
+      for (const b of bullets) {
+        b.px = b.x;
+        b.py = b.y;
+      }
+      for (const drone of bossDrones) {
+        if (drone.kind !== "kamikaze") continue;
+        drone.lockedX *= sx;
+        drone.lockedY *= sy;
+      }
+      if (megaBoss && megaBoss.targetAnchorY != null) megaBoss.targetAnchorY *= sy;
+    }
     w = nw;
     h = nh;
     canvas.width = w;
@@ -2286,11 +2478,29 @@
   function paintShips() {
     els.shipGrid.innerHTML = SHIP_ROSTER.map((ship) => {
       const on = ship.id === selectedShipId ? " selected" : "";
-      return `<button type="button" class="ship-card${on}" data-ship="${ship.id}">
+      return `<button type="button" class="ship-card${on}" data-ship="${ship.id}" aria-pressed="${!!on}">
         ${shipMark(ship.id)}
         <strong>${ship.name}</strong>
         <p>${shipBlurb(ship)}</p>
       </button>`;
+    }).join("");
+  }
+
+  function creditLabel(n) {
+    return n + (n === 1 ? " crédito" : " créditos");
+  }
+
+  function paintShop() {
+    const c = data().career;
+    const selected = Save.paints.find(p => p.id === c.paint);
+    els.paintTitle.textContent = `Pintura ${selected.name} · ${creditLabel(c.credits)}`;
+    els.paintGoal.textContent = "Ganhe 1 crédito nas ondas 2 e 4 e 2 por megaboss. O saldo é local." +
+      (c.bestWave < 4 ? " Bônus de 2 na primeira vez que chegar à onda 4." : "");
+    els.paints.innerHTML = Save.paints.map(p => {
+      const owned = c.owned.includes(p.id);
+      const label = c.paint === p.id ? "✓ " + p.name : owned ? p.name : `Comprar ${p.name} · ${p.cost}`;
+      return `<button type="button" style="--paint:${p.color || "#d3ecff"}" data-paint="${p.id}"
+        aria-pressed="${c.paint === p.id}" ${!owned && c.credits < p.cost ? "disabled" : ""}>${label}</button>`;
     }).join("");
   }
 
@@ -2301,12 +2511,16 @@
     selectedShipId = data().shipId || "lanca";
     state = "ships";
     syncShipSubtitle();
+    els.paintShop.open = false;
+    els.paintShop.classList.toggle("hidden", modeName !== "survival");
+    if (modeName === "survival") paintShop();
     paintShips();
     showView("ships");
   }
 
   function confirmShip() {
     selectedShipId = Save.setShip(selectedShipId);
+    recordEvent("ship_selected", { ship: selectedShipId, mode: pendingMode });
     if (typeof Cloud !== "undefined") Cloud.sync();
     if (pendingMode === "story") {
       state = "brief";
@@ -2347,6 +2561,18 @@
 
   function bind() {
     bindUiShield();
+    listen(els.pulse, "click", Input.triggerPulse);
+    listen(document.getElementById("upgrade-cards"), "click", (event) => {
+      const card = event.target.closest("[data-upgrade]");
+      if (card) resolveUpgrade(Number(card.dataset.upgrade));
+    });
+    listen(document.getElementById("btn-reroll"), "click", rerollUpgrades);
+    listen(document.getElementById("btn-skip-upgrade"), "click", () => resolveUpgrade(-1));
+    window.addEventListener("keydown", (event) => {
+      if (state !== "upgrade" || event.repeat) return;
+      if (/^Digit[123]$/.test(event.code)) resolveUpgrade(Number(event.code.slice(-1)) - 1);
+      else if (event.code === "KeyR") rerollUpgrades();
+    });
     listen(els.btnLink, "click", openLink);
     listen(els.btnLinkHost, "click", createRoom);
     listen(els.btnLinkJoin, "click", enterRoom);
@@ -2368,6 +2594,13 @@
       });
     }
     listen(els.btnShipGo, "click", confirmShip);
+    listen(els.paints, "click", (event) => {
+      const btn = event.target.closest("[data-paint]");
+      if (btn && Save.equipPaint(btn.dataset.paint)) {
+        paintShop();
+        AudioFx.power();
+      }
+    });
     listen(els.btnShipBack, "click", () => {
       if (pendingMode === "link-host" || pendingMode === "link-guest") {
         pendingMode = "survival";
@@ -2418,13 +2651,7 @@
     listen(els.btnBriefBack, "click", goMenu);
     listen(els.btnResume, "click", pauseToggle);
     listen(els.btnPauseSave, "click", () => {
-      if (saveRunSession()) {
-        els.flash.textContent = "SALVO";
-        els.flash.style.opacity = "1";
-        setTimeout(() => {
-          els.flash.style.opacity = "0";
-        }, 500);
-      }
+      if (saveRunSession()) showFlash("SALVO", 500);
     });
     listen(els.btnPauseMenu, "click", () => {
       saveRunSession();
@@ -2526,6 +2753,7 @@
 
   function wireGameBridge() {
     GameBridge.patch({
+      getEvents: () => sessionEvents.map(e => ({ ...e })),
       getEls: () => els,
       getCanvas: () => canvas,
       getState: () => state,
@@ -2576,6 +2804,8 @@
       getStageId: () => stageId,
       getElapsed: () => elapsed,
       getWave: () => wave,
+      getWaveTime: () => waveTime,
+      setWaveTime: (seconds) => { waveTime = seconds; },
       setWave: (v) => {
         wave = v;
       },
@@ -2714,10 +2944,15 @@
     Input.attach(canvas);
     Input.setDebugGate(debugKeysAllowed);
     Settings.bind();
+    recordEvent("game_boot");
+    if (Platform.isMobile()) recordEvent("mobile_session_started");
     selectedShipId = data().shipId || "lanca";
     resize();
     player = new Player(w / 2, h / 2, selectedShipId);
     window.addEventListener("resize", resize);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && state === "play" && mode !== "link") pauseToggle();
+    });
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", resize);
       window.visualViewport.addEventListener("scroll", resize);
@@ -2736,12 +2971,7 @@
           burst(x, y, color, n, speed);
         },
         flash(msg, ms) {
-          if (!els.flash) return;
-          els.flash.textContent = msg;
-          els.flash.style.opacity = "1";
-          setTimeout(() => {
-            els.flash.style.opacity = "0";
-          }, ms || 900);
+          if (els.flash) showFlash(msg, ms || 900);
         },
       });
     }
@@ -2771,6 +3001,7 @@
     syncCoopButton();
     syncPauseSave();
     if (data().options.introSeen) {
+      recordEvent("menu_enter");
       state = "menu";
       showView("title");
     } else {
